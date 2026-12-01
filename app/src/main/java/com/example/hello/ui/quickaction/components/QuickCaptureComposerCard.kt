@@ -416,97 +416,100 @@ fun QuickCaptureComposerCard(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        // Subtle Drag Handle (tapping toggles Notes while keeping the IME continuously up)
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null
-                                ) {
-                                    haptics.perform(SemanticHapticType.THRESHOLD_ACTIVATION)
-                                    if (uiState.isNoteExpanded) {
-                                        runKeepingIme {
-                                            onEvent(QuickActionUiEvent.OnSetNoteExpanded(false))
-                                        }
-                                    } else {
-                                        onEvent(QuickActionUiEvent.OnSetNoteExpanded(true))
-                                    }
-                                }
-                                .padding(vertical = 4.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
+                        val dragHandleMetrics = resolveQuickCaptureDragHandleMetrics()
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            // Subtle Drag Handle (tapping toggles Notes while keeping the IME continuously up)
                             Box(
                                 modifier = Modifier
-                                    .width(34.dp)
-                                    .height(4.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                            )
-                        }
-
-                        // Editorial Clickable Header + Circular Dismiss Button (ADR-0040)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 2.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable {
-                                        haptics.perform(SemanticHapticType.MODE_TOGGLE)
-                                        runKeepingIme {
-                                            onEvent(QuickActionUiEvent.OnSwitchComposerMode)
+                                    .fillMaxWidth()
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null
+                                    ) {
+                                        haptics.perform(SemanticHapticType.THRESHOLD_ACTIVATION)
+                                        if (uiState.isNoteExpanded) {
+                                            runKeepingIme {
+                                                onEvent(QuickActionUiEvent.OnSetNoteExpanded(false))
+                                            }
+                                        } else {
+                                            onEvent(QuickActionUiEvent.OnSetNoteExpanded(true))
                                         }
                                     }
-                                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                                    .padding(top = 4.dp, bottom = dragHandleMetrics.bottomMarginDp.dp),
+                                contentAlignment = Alignment.Center
                             ) {
-                                AnimatedContent(
-                                    targetState = isAddContact,
-                                    transitionSpec = {
-                                        fadeIn(tween(enterMs, easing = MotionTokens.StrongEaseOut)) togetherWith
-                                            fadeOut(tween(exitMs, easing = MotionTokens.StrongEaseOut))
-                                    },
-                                    label = "composerModeTitle"
-                                ) { addMode ->
-                                    Text(
-                                        text = if (addMode) "Add Contact" else "Met Again",
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                }
-                                Icon(
-                                    imageVector = Icons.Rounded.UnfoldMore,
-                                    contentDescription = if (isAddContact) "Switch to Met Again" else "Switch to Add Contact",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(16.dp)
+                                Box(
+                                    modifier = Modifier
+                                        .width(dragHandleMetrics.widthDp.dp)
+                                        .height(dragHandleMetrics.heightDp.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.surfaceContainerHighest)
                                 )
                             }
 
-                        Box(
-                            modifier = Modifier
-                                .size(32.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.surfaceContainer)
-                                .clickable {
-                                    haptics.perform(SemanticHapticType.MODE_TOGGLE)
-                                    onEvent(QuickActionUiEvent.OnDismiss)
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = "Close",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp)
-                            )
+                            // Editorial Clickable Header + Circular Dismiss Button (ADR-0040)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 2.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable {
+                                            haptics.perform(SemanticHapticType.MODE_TOGGLE)
+                                            runKeepingIme {
+                                                onEvent(QuickActionUiEvent.OnSwitchComposerMode)
+                                            }
+                                        }
+                                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                                ) {
+                                    AnimatedContent(
+                                        targetState = isAddContact,
+                                        transitionSpec = {
+                                            fadeIn(tween(enterMs, easing = MotionTokens.StrongEaseOut)) togetherWith
+                                                fadeOut(tween(exitMs, easing = MotionTokens.StrongEaseOut))
+                                        },
+                                        label = "composerModeTitle"
+                                    ) { addMode ->
+                                        Text(
+                                            text = if (addMode) "Add Contact" else "Met Again",
+                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = Icons.Rounded.UnfoldMore,
+                                        contentDescription = if (isAddContact) "Switch to Met Again" else "Switch to Add Contact",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+
+                                Box(
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                                        .clickable {
+                                            haptics.perform(SemanticHapticType.MODE_TOGGLE)
+                                            onEvent(QuickActionUiEvent.OnDismiss)
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Close",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
                         }
-                    }
 
                     // Primary Input: single persistent BasicTextField across Add Contact and Met Again
                     // so swapping modes never disposes the active InputConnection or drops the IME.
@@ -1221,6 +1224,22 @@ private fun DetailActionChip(
         }
     }
 }
+
+internal data class QuickCaptureDragHandleMetrics(
+    val widthDp: Float,
+    val heightDp: Float,
+    val bottomMarginDp: Float
+)
+
+/**
+ * Geometry for the top horizontal drag handle pill on QuickCaptureComposerCard (RAM-141).
+ */
+internal fun resolveQuickCaptureDragHandleMetrics(): QuickCaptureDragHandleMetrics =
+    QuickCaptureDragHandleMetrics(
+        widthDp = 24f,
+        heightDp = 4f,
+        bottomMarginDp = 2f
+    )
 
 /**
  * Computes the maximum safe height (in dp) for floating popovers hovering above

@@ -48,4 +48,12 @@ class QuickCapturePopoverSizingTest {
         assertEquals(19f, resolveDetailChipCornerRadiusDp(isSelectedOrActive = false), 0.01f)
         assertEquals(10f, resolveDetailChipCornerRadiusDp(isSelectedOrActive = true), 0.01f)
     }
+
+    @Test
+    fun resolveQuickCaptureDragHandleMetrics_shortensHandleWidthAndBottomMargin() {
+        val metrics = resolveQuickCaptureDragHandleMetrics()
+        assertEquals(24f, metrics.widthDp, 0.01f)
+        assertEquals(4f, metrics.heightDp, 0.01f)
+        assertEquals(2f, metrics.bottomMarginDp, 0.01f)
+    }
 }
