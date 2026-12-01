@@ -880,4 +880,14 @@ class DockPerformanceTest {
             resolvedLight
         )
     }
+
+    @Test
+    fun speedDialNavDimScrimAlpha_darkensBackdropAndNavPillTo56PercentWithoutGpuBlur() {
+        assertEquals(0.56f, DockMotionConfig.SPEED_DIAL_SCRIM_ALPHA, 0.0001f)
+        assertEquals(0f, DockMotionConfig.calculateSpeedDialNavDimScrimAlpha(0f), 0.0001f)
+        assertEquals(0.28f, DockMotionConfig.calculateSpeedDialNavDimScrimAlpha(0.5f), 0.0001f)
+        assertEquals(0.56f, DockMotionConfig.calculateSpeedDialNavDimScrimAlpha(1f), 0.0001f)
+        assertEquals(0f, DockMotionConfig.calculateSpeedDialNavDimScrimAlpha(-0.5f), 0.0001f)
+        assertEquals(0.56f, DockMotionConfig.calculateSpeedDialNavDimScrimAlpha(1.5f), 0.0001f)
+    }
 }

@@ -32,6 +32,7 @@ object DockMotionConfig {
     const val DOCK_FAB_SIZE_DP = 60
     const val DOCK_FAB_GAP_DP = 14
     const val DOCK_FAB_CORNER_RADIUS_DP = 20
+    const val SPEED_DIAL_SCRIM_ALPHA = 0.56f
     const val PROFILE_MORPH_MAX_BLUR_DP = 12
     const val PROFILE_MORPH_BLUR_MARGIN_DP = 18
     const val PROFILE_MORPH_LABEL_FEATHER_DP = 18f
@@ -478,6 +479,13 @@ object DockMotionConfig {
      */
     fun calculateTotalDockFootprintWidthDp(dockWidthDp: Int): Int =
         dockWidthDp + DOCK_FAB_GAP_DP + DOCK_FAB_SIZE_DP
+
+    /**
+     * Resolves the dimming scrim alpha overlaid onto the 3-tab navigation pill while the Speed Dial
+     * is open, matching the background scrim without real-time GPU blur overhead (ADR-0045).
+     */
+    fun calculateSpeedDialNavDimScrimAlpha(speedDialProgress: Float): Float =
+        SPEED_DIAL_SCRIM_ALPHA * speedDialProgress.coerceIn(0f, 1f)
 
     /**
      * Computes deterministic frame geometry for the dual-capsule Floating Bottom Dock to Split Profile

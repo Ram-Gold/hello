@@ -1884,7 +1884,7 @@ private fun FloatingDockOverlay(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f))
+                .background(MaterialTheme.colorScheme.scrim.copy(alpha = DockMotionConfig.SPEED_DIAL_SCRIM_ALPHA))
                 .clickable(
                     indication = null,
                     interactionSource = remember { MutableInteractionSource() }

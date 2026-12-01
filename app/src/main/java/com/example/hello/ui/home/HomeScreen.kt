@@ -38,6 +38,7 @@ import com.example.hello.domain.model.HomeNavTab
 import com.example.hello.domain.model.RelationshipTerminology
 import com.example.hello.ui.components.HelloToastDefaults
 import com.example.hello.ui.components.HelloToastHost
+import com.example.hello.ui.home.components.DockMotionConfig
 import com.example.hello.ui.home.components.HomeFavoritesSection
 import com.example.hello.ui.home.components.HomeFloatingBottomDock
 import com.example.hello.ui.home.components.HomeTopBar
@@ -149,7 +150,7 @@ fun HomeScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f))
+                            .background(MaterialTheme.colorScheme.scrim.copy(alpha = DockMotionConfig.SPEED_DIAL_SCRIM_ALPHA))
                             .clickable(
                                 indication = null,
                                 interactionSource = remember { MutableInteractionSource() }
