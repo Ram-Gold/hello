@@ -11,6 +11,8 @@ import com.example.hello.domain.model.MyCardData
 import com.example.hello.domain.model.SpeedDialAction
 import com.example.hello.domain.model.UpcomingAlert
 import com.example.hello.domain.model.extractAlphanumericInitials
+import com.example.hello.ui.home.components.HomeGreetingFormatter
+import com.example.hello.ui.theme.AmbientHeaderPhase
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -88,12 +90,13 @@ class HomeViewModel(
                     }
                     return
                 }
-                repository?.snoozeFollowUp(event.alertId, days = 3L)
+                val snoozeDays = repository?.resolvedDefaultSnoozeDays() ?: 3L
+                repository?.snoozeFollowUp(event.alertId, days = snoozeDays)
                 _uiState.update { state ->
                     val updated = state.upcomingAlerts.filterNot { it.id == event.alertId }
                     state.copy(
                         upcomingAlerts = updated,
-                        userMessage = "Snoozed for 3 days"
+                        userMessage = "Snoozed for $snoozeDays day${if (snoozeDays == 1L) "" else "s"}"
                     )
                 }
             }
@@ -186,6 +189,20 @@ class HomeViewModel(
             is HomeUiEvent.OnDismissUserMessage -> {
                 _uiState.update { it.copy(userMessage = null) }
             }
+            is HomeUiEvent.OnRefreshTimeOfDay -> {
+                val normalizedHour = ((event.hour % 24) + 24) % 24
+                val nextPhase = AmbientHeaderPhase.fromHour(normalizedHour)
+                _uiState.update { state ->
+                    if (state.greetingHour == normalizedHour && state.ambientHeaderPhase == nextPhase) {
+                        state
+                    } else {
+                        state.copy(
+                            greetingHour = normalizedHour,
+                            ambientHeaderPhase = nextPhase
+                        )
+                    }
+                }
+            }
         }
     }
 
@@ -204,7 +221,10 @@ class HomeViewModel(
     }
 
     companion object {
-        fun createInitialState(): HomeUiState {
+        fun createInitialState(
+            ambientHeaderPhase: AmbientHeaderPhase = AmbientHeaderPhase.fromCurrentLocalTime(),
+            greetingHour: Int = HomeGreetingFormatter.currentLocalHour()
+        ): HomeUiState {
             val workCard = MyCardData(
                 cardType = CardType.WORK,
                 userName = "Alex Rivera",
@@ -227,6 +247,8 @@ class HomeViewModel(
 
             return HomeUiState(
                 userName = "Alex",
+                ambientHeaderPhase = ambientHeaderPhase,
+                greetingHour = greetingHour,
                 activeCardType = CardType.WORK,
                 myCards = mapOf(
                     CardType.WORK to workCard,

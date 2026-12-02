@@ -62,6 +62,9 @@ interface ContactDao {
     @Query("DELETE FROM contacts_fts WHERE contactId = :contactId")
     suspend fun deleteContactFtsByContactId(contactId: String)
 
+    @Query("DELETE FROM contacts_fts")
+    suspend fun deleteAllContactFts()
+
     @Query("""
         SELECT c.* FROM contacts c 
         JOIN contacts_fts fts ON c.id = fts.contactId 

@@ -5,10 +5,13 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationManagerCompat
 import com.example.hello.data.local.HelloDatabase
+import com.example.hello.data.local.entity.FollowUpEntity
+import com.example.hello.data.local.entity.PersonFollowUpCrossRef
 import com.example.hello.data.local.entity.toDomain
 import com.example.hello.data.preferences.DataStoreUserPreferencesRepository
 import com.example.hello.data.preferences.helloDataStore
 import com.example.hello.domain.model.FollowUp
+import com.example.hello.domain.model.FollowUpKind
 import com.example.hello.domain.model.formatParticipantNames
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -17,6 +20,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.time.Instant
+import java.time.ZoneId
 
 /**
  * Headless BroadcastReceiver handling inline 'Done' and 'Snooze (3d)' notification actions.
@@ -45,8 +49,61 @@ class FollowUpActionReceiver : BroadcastReceiver() {
                 val scheduler = FollowUpAlarmScheduler(appContext)
                 when (action) {
                     ACTION_DONE -> {
-                        db.followUpDao().markDone(followUpId, Instant.now())
-                        scheduler.cancelAlarm(followUpId)
+                        val now = Instant.now()
+                        val existing = db.followUpDao().getFollowUpById(followUpId)
+                        if (existing != null && existing.kind == FollowUpKind.BIRTHDAY.name && existing.doneAt == null) {
+                            val zoneId = ZoneId.systemDefault()
+                            val today = now.atZone(zoneId).toLocalDate()
+                            val existingLocal = existing.dueAt.atZone(zoneId)
+                            val contact = db.contactDao().getContactById(existing.contactId)
+                            val prefs = DataStoreUserPreferencesRepository(appContext.helloDataStore)
+                                .userPreferencesFlow.first()
+                            val nextDate = contact?.birthday?.let { birthday ->
+                                FollowUp.nextAnnualBirthdayAfterCompletion(
+                                    birthday = birthday,
+                                    completedDueDate = existingLocal.toLocalDate(),
+                                    today = today
+                                )
+                            } ?: existingLocal.toLocalDate().plusYears(1)
+                            val nextDueAt = FollowUp.computeDueAt(
+                                date = nextDate,
+                                hasExplicitTime = existing.hasExplicitTime,
+                                explicitTime = if (existing.hasExplicitTime) existingLocal.toLocalTime() else null,
+                                defaultHour = prefs.notificationHour,
+                                defaultMinute = prefs.notificationMinute,
+                                zoneId = zoneId
+                            )
+                            val completedId = FollowUp.completedBirthdayFollowUpId(existing.contactId)
+                            val completedEntity = FollowUpEntity(
+                                id = completedId,
+                                contactId = existing.contactId,
+                                dueAt = existing.dueAt,
+                                note = existing.note,
+                                doneAt = now,
+                                hasExplicitTime = existing.hasExplicitTime,
+                                kind = FollowUpKind.BIRTHDAY.name
+                            )
+                            val advancedEntity = existing.copy(dueAt = nextDueAt, doneAt = null)
+                            db.followUpDao().updateFollowUp(advancedEntity)
+                            db.followUpDao().insertFollowUp(completedEntity)
+                            db.followUpDao().insertPersonFollowUps(
+                                listOf(PersonFollowUpCrossRef(completedId, existing.contactId))
+                            )
+                            if (contact != null && !contact.isArchived && contact.birthdayReminderEnabled) {
+                                scheduler.scheduleAlarm(
+                                    followUpId = advancedEntity.id,
+                                    contactId = contact.id,
+                                    contactName = contact.name,
+                                    note = advancedEntity.note,
+                                    dueAt = nextDueAt
+                                )
+                            } else {
+                                scheduler.cancelAlarm(followUpId)
+                            }
+                        } else {
+                            db.followUpDao().markDone(followUpId, now)
+                            scheduler.cancelAlarm(followUpId)
+                        }
                     }
                     ACTION_SNOOZE -> {
                         val existing = db.followUpDao().getFollowUpById(followUpId) ?: return@launch
@@ -58,7 +115,7 @@ class FollowUpActionReceiver : BroadcastReceiver() {
                             .userPreferencesFlow.first()
                         val newDueAt = FollowUp.computeSnoozedDueAt(
                             followUp = existing.toDomain(activeContacts.map { it.id }),
-                            days = 3L,
+                            days = prefs.defaultSnoozeDays.toLong(),
                             defaultHour = prefs.notificationHour,
                             defaultMinute = prefs.notificationMinute
                         )

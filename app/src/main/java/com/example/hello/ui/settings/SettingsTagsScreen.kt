@@ -24,13 +24,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.CallMerge
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
@@ -70,6 +63,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import com.example.hello.ui.components.HelloIcons
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -122,7 +116,7 @@ fun SettingsTagsScreen(
         },
         topBar = {
             PixelStyleTopBar(
-                title = "Tag Taxonomy",
+                title = "Directory & Tags",
                 onNavigateBack = onNavigateBack,
                 modifier = Modifier.padding(
                     top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -130,7 +124,7 @@ fun SettingsTagsScreen(
                 actions = {
                     IconButton(onClick = { showTaxonomyInfoDialog = true }) {
                         Icon(
-                            imageVector = Icons.Rounded.Info,
+                            imageVector = HelloIcons.Info,
                             contentDescription = "About Tag Taxonomy",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -142,10 +136,10 @@ fun SettingsTagsScreen(
                             containerColor = MaterialTheme.colorScheme.primary,
                             contentColor = MaterialTheme.colorScheme.onPrimary
                         ),
-                        modifier = Modifier.size(44.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Add,
+                            imageVector = HelloIcons.Plus,
                             contentDescription = "New Tag",
                             modifier = Modifier.size(20.dp)
                         )
@@ -173,7 +167,7 @@ fun SettingsTagsScreen(
                     shape = shapeFor(0, 1),
                     leadingIcon = {
                         Icon(
-                            imageVector = Icons.Rounded.Tune,
+                            imageVector = HelloIcons.Sliders,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary
                         )
@@ -195,7 +189,7 @@ fun SettingsTagsScreen(
                                 )
                             }
                             Icon(
-                                imageVector = Icons.Rounded.ChevronRight,
+                                imageVector = HelloIcons.ChevronRight,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -222,7 +216,7 @@ fun SettingsTagsScreen(
                                     drawableRes = R.drawable.ic_empty_tags,
                                     height = 116.dp
                                 )
-                                Text("No tags yet", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                                Text("No tags yet", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
                                 Text(
                                     "Tap '+' to create your first tag.",
                                     style = MaterialTheme.typography.bodyMedium,
@@ -279,7 +273,7 @@ fun SettingsTagsScreen(
                                             modifier = Modifier.size(36.dp)
                                         ) {
                                             Icon(
-                                                imageVector = Icons.AutoMirrored.Rounded.CallMerge,
+                                                imageVector = HelloIcons.GitMerge,
                                                 contentDescription = "Merge Tag",
                                                 tint = MaterialTheme.colorScheme.primary,
                                                 modifier = Modifier.size(18.dp)
@@ -290,7 +284,7 @@ fun SettingsTagsScreen(
                                             modifier = Modifier.size(36.dp)
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Rounded.Edit,
+                                                imageVector = HelloIcons.Edit2,
                                                 contentDescription = "Edit Tag",
                                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 modifier = Modifier.size(18.dp)
@@ -353,7 +347,7 @@ fun SettingsTagsScreen(
             title = {
                 Text(
                     text = "Relationship Taxonomy",
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold)
                 )
             },
             text = {
@@ -402,7 +396,7 @@ private fun DisplayTerminologyModalSheet(
         ) {
             Text(
                 text = "Display Terminology",
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(

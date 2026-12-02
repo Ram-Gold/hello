@@ -202,30 +202,12 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun onExportMarkdownZip_generatesPayloadAndFeedback() = runTest {
-        viewModel.onEvent(SettingsUiEvent.OnExportMarkdownZip)
-        advanceUntilIdle()
-
-        assertNotNull(viewModel.uiState.value.exportSharePayload)
-        assertTrue(viewModel.uiState.value.exportSharePayload?.contains("Total Contacts:") == true)
-        assertTrue(viewModel.uiState.value.userMessage?.contains("Markdown") == true)
-    }
-
-    @Test
     fun onExportBackupJson_generatesJsonPayload() = runTest {
         viewModel.onEvent(SettingsUiEvent.OnExportBackupJson)
         advanceUntilIdle()
 
         assertNotNull(viewModel.uiState.value.exportSharePayload)
         assertTrue(viewModel.uiState.value.exportSharePayload?.contains("\"version\": 1") == true)
-    }
-
-    @Test
-    fun onRebuildCache_providesFeedback() = runTest {
-        viewModel.onEvent(SettingsUiEvent.OnRebuildCache)
-        advanceUntilIdle()
-
-        assertTrue(viewModel.uiState.value.userMessage?.contains("Rebuilt cache") == true)
     }
 
     @Test
@@ -370,5 +352,150 @@ class SettingsViewModelTest {
         assertEquals(WeekStartDay.SUNDAY, viewModel.uiState.value.firstDayOfWeek)
         assertEquals(WeekStartDay.SUNDAY, fakePreferencesRepository.userPreferencesFlow.first().firstDayOfWeek)
         assertEquals("Week start set to Sunday", viewModel.uiState.value.userMessage)
+    }
+
+    @Test
+    fun onSelectDefaultSnoozeDays_updatesStateAndPersists() = runTest {
+        advanceUntilIdle()
+        assertEquals(3, viewModel.uiState.value.defaultSnoozeDays)
+
+        viewModel.onEvent(SettingsUiEvent.OnSelectDefaultSnoozeDays(7))
+        advanceUntilIdle()
+
+        assertEquals(7, viewModel.uiState.value.defaultSnoozeDays)
+        assertEquals(7, fakePreferencesRepository.userPreferencesFlow.first().defaultSnoozeDays)
+    }
+
+    @Test
+    fun onSelectCheckInDigestWeekday_updatesStateAndPersists() = runTest {
+        advanceUntilIdle()
+        assertEquals(java.time.DayOfWeek.SUNDAY, viewModel.uiState.value.checkInDigestWeekday)
+
+        viewModel.onEvent(SettingsUiEvent.OnSelectCheckInDigestWeekday(java.time.DayOfWeek.FRIDAY))
+        advanceUntilIdle()
+
+        assertEquals(java.time.DayOfWeek.FRIDAY, viewModel.uiState.value.checkInDigestWeekday)
+        assertEquals(java.time.DayOfWeek.FRIDAY, fakePreferencesRepository.userPreferencesFlow.first().checkInDigestWeekday)
+    }
+
+    @Test
+    fun onToggleSerendipityPrompts_updatesStateAndPersists() = runTest {
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.serendipityPromptsEnabled)
+
+        viewModel.onEvent(SettingsUiEvent.OnToggleSerendipityPrompts(false))
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.serendipityPromptsEnabled)
+        assertFalse(fakePreferencesRepository.userPreferencesFlow.first().serendipityPromptsEnabled)
+    }
+
+    @Test
+    fun onToggleHaptics_updatesStateAndPersists() = runTest {
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.hapticsEnabled)
+
+        viewModel.onEvent(SettingsUiEvent.OnToggleHaptics(false))
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.hapticsEnabled)
+        assertFalse(fakePreferencesRepository.userPreferencesFlow.first().hapticsEnabled)
+    }
+
+    @Test
+    fun captureComponentCadence_usesReminderLabelWithoutCadenceLeak() {
+        assertEquals("Reminder", CaptureComponentType.CADENCE.displayTitle)
+        assertFalse(CaptureComponentType.CADENCE.defaultLabel.contains("Cadence", ignoreCase = true))
+    }
+
+    @Test
+    fun onExportBackupJson_producesFullFidelitySnapshotAndUpdatesPayload() = runTest {
+        advanceUntilIdle()
+        val expectedCount = contactRepository.fullContacts.value.size
+        assertTrue(expectedCount > 0)
+
+        viewModel.onEvent(SettingsUiEvent.OnExportBackupJson)
+        advanceUntilIdle()
+
+        val payload = viewModel.uiState.value.exportSharePayload
+        assertNotNull(payload)
+        val decoded = com.example.hello.platform.portability.BackupSnapshotCodec.decode(payload!!)
+        assertEquals(expectedCount, decoded.contacts.size)
+        assertTrue(decoded.tags.isNotEmpty())
+    }
+
+    @Test
+    fun onRestoreBackupJson_mergeAndReplaceAll_updatesRepositoryAndStats() = runTest {
+        advanceUntilIdle()
+        val customContact = com.example.hello.domain.model.Contact(
+            id = "restored_c1",
+            name = "Restored Friend",
+            notes = "From backup"
+        )
+        val snapshot = com.example.hello.platform.portability.BackupSnapshot(
+            version = 1,
+            exportedAt = "2026-12-02T07:00:00Z",
+            contacts = listOf(customContact),
+            encounters = emptyList(),
+            places = emptyList(),
+            tags = listOf(com.example.hello.domain.model.Tag(id = "restored_t1", name = "RestoredTag", colorHex = "#1E293B")),
+            followUps = emptyList()
+        )
+        val json = com.example.hello.platform.portability.BackupSnapshotCodec.encode(snapshot)
+
+        // Stage restore
+        viewModel.onEvent(SettingsUiEvent.OnPrepareRestoreBackup(json))
+        advanceUntilIdle()
+        assertNotNull(viewModel.uiState.value.pendingRestoreSnapshot)
+
+        // Merge preserves existing contacts and adds restored_c1
+        val countBeforeMerge = contactRepository.fullContacts.value.size
+        viewModel.onEvent(SettingsUiEvent.OnConfirmRestoreBackup(com.example.hello.platform.portability.RestoreMode.MERGE))
+        advanceUntilIdle()
+        assertNull(viewModel.uiState.value.pendingRestoreSnapshot)
+        assertEquals(countBeforeMerge + 1, contactRepository.contacts.value.size)
+
+        // Replace All leaves only restored_c1
+        viewModel.onEvent(SettingsUiEvent.OnPrepareRestoreBackup(json))
+        advanceUntilIdle()
+        viewModel.onEvent(SettingsUiEvent.OnConfirmRestoreBackup(com.example.hello.platform.portability.RestoreMode.REPLACE_ALL))
+        advanceUntilIdle()
+        assertEquals(1, contactRepository.contacts.value.size)
+        assertEquals("Restored Friend", contactRepository.contacts.value.first().name)
+        assertEquals(1, viewModel.uiState.value.databaseStats.contactsCount)
+    }
+
+    @Test
+    fun onClearSampleData_removesOnlySampleContactsAndPreservesUserContacts() = runTest {
+        advanceUntilIdle()
+        contactRepository.addContactWithInitialEncounter(
+            name = "Real User Contact",
+            tagIds = emptySet(),
+            placeId = null,
+            customPlaceName = null,
+            note = "",
+            followUpDays = null
+        )
+        advanceUntilIdle()
+
+        viewModel.onEvent(SettingsUiEvent.OnClearSampleData)
+        advanceUntilIdle()
+
+        val remaining = contactRepository.contacts.value
+        assertEquals(1, remaining.size)
+        assertEquals("Real User Contact", remaining.first().name)
+        assertTrue(fakePreferencesRepository.userPreferencesFlow.first().hasSeededSampleData)
+    }
+
+    @Test
+    fun onDeleteAllData_clearsAllRecordsAndPreservesPreferences() = runTest {
+        advanceUntilIdle()
+        viewModel.onEvent(SettingsUiEvent.OnDeleteAllData)
+        advanceUntilIdle()
+
+        assertEquals(0, contactRepository.contacts.value.size)
+        assertEquals(0, viewModel.uiState.value.databaseStats.contactsCount)
+        assertEquals("Taylor", fakePreferencesRepository.userPreferencesFlow.first().userName)
+        assertTrue(fakePreferencesRepository.userPreferencesFlow.first().hasSeededSampleData)
     }
 }

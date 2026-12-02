@@ -15,6 +15,7 @@ import com.example.hello.domain.model.Contact
 import com.example.hello.domain.model.ContactSummary
 import com.example.hello.domain.model.Encounter
 import com.example.hello.domain.model.FollowUp
+import com.example.hello.domain.model.FollowUpKind
 import com.example.hello.domain.model.Place
 import com.example.hello.domain.model.Tag
 import com.example.hello.domain.model.TagColorPalette
@@ -22,6 +23,8 @@ import com.example.hello.domain.model.UpcomingAlert
 import com.example.hello.domain.model.extractAlphanumericInitials
 import com.example.hello.domain.model.formatParticipantNames
 import com.example.hello.platform.notification.FollowUpAlarmScheduler
+import com.example.hello.platform.portability.BackupSnapshot
+import com.example.hello.platform.portability.RestoreMode
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -57,7 +60,9 @@ class ContactRepository(
     val database: HelloDatabase? = null,
     val alarmScheduler: FollowUpAlarmScheduler? = null,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-    private val coroutineScope: CoroutineScope = CoroutineScope(ioDispatcher + SupervisorJob())
+    private val coroutineScope: CoroutineScope = CoroutineScope(ioDispatcher + SupervisorJob()),
+    private val shouldSeedSampleData: suspend () -> Boolean = { true },
+    private val onSampleDataSeeded: suspend () -> Unit = {}
 ) {
 
     val encounterRepository: EncounterRepository? = database?.let { RoomEncounterRepository(it) }
@@ -110,7 +115,17 @@ class ContactRepository(
         undoStore = undoStore,
         resolveActiveParticipants = { ids -> resolveActiveParticipants(ids) },
         resolveFallbackName = { pid -> _fullContacts.value[pid]?.name ?: _contacts.value.firstOrNull { it.id == pid }?.name },
-        onFollowUpsChanged = { zoneId -> rebuildFollowUpAlerts(zoneId = zoneId) },
+        onFollowUpsChanged = { zoneId ->
+            rebuildFollowUpAlerts(zoneId = zoneId)
+            refreshSerendipityPrompts(_fullContacts.value.values)
+        },
+        resolveContact = { cid -> _fullContacts.value[cid] },
+        onBirthdayReminderDisabled = { contactIds ->
+            setBirthdayReminderEnabled(contactIds, enabled = false)
+        },
+        onBirthdayReminderReEnabled = { contactIds ->
+            setBirthdayReminderEnabled(contactIds, enabled = true)
+        },
         initialFollowUps = if (database != null) emptyList() else MockDataProvider.followUps
     )
     val followUps: StateFlow<List<FollowUp>> = followUpStore.followUps
@@ -123,19 +138,42 @@ class ContactRepository(
     @Volatile
     private var defaultNotificationMinute: Int = 0
     @Volatile
+    private var defaultSnoozeDays: Long = 3L
+    @Volatile
+    private var serendipityEnabled: Boolean = true
+    @Volatile
     private var lastAppliedContactsSnapshot: Pair<List<ContactEntity>, List<com.example.hello.data.local.entity.TagEntity>>? = null
+
+    private val _isInitialLoadComplete = MutableStateFlow(database == null)
+    val isInitialLoadComplete: StateFlow<Boolean> = _isInitialLoadComplete.asStateFlow()
 
     init {
         if (database != null) {
             coroutineScope.launch {
-                seedDatabaseIfEmpty()
-                sanitizeLegacyHashtags()
-                val initialEntities = database.contactDao().getAllContacts()
-                val initialTagEntities = database.tagDao().getAllTagsFlow().firstOrNull().orEmpty()
-                applyContactsAndTags(initialEntities, initialTagEntities)
+                try {
+                    seedDatabaseIfEmpty()
+                    sanitizeLegacyHashtags()
+                    val initialEntities = database.contactDao().getAllContacts()
+                    val initialTagEntities = database.tagDao().getAllTagsFlow().firstOrNull().orEmpty()
+                    val initialFollowUpEntities = database.followUpDao().getAllFollowUps()
+                    val initialFollowUpRefs = database.followUpDao().getAllPersonFollowUps()
+                    val refsByFollowUp = initialFollowUpRefs.groupBy({ it.followUpId }, { it.contactId })
+                    followUpStore.replaceInMemory(
+                        initialFollowUpEntities.map { it.toDomain(refsByFollowUp[it.id].orEmpty()) }
+                    )
+                    applyContactsAndTags(initialEntities, initialTagEntities)
+                    followUpStore.reconcileBirthdayFollowUps(_fullContacts.value.values)
+                    rebuildFollowUpAlerts()
+                    refreshSerendipityPrompts(_fullContacts.value.values)
+                } finally {
+                    _isInitialLoadComplete.value = true
+                }
                 observeDatabaseStreams()
             }
         } else {
+            followUpStore.reconcileBirthdayFollowUps(_fullContacts.value.values)
+            rebuildFollowUpAlerts()
+            refreshSerendipityPrompts(_fullContacts.value.values)
             refreshFavorites()
         }
     }
@@ -170,7 +208,8 @@ class ContactRepository(
             .sortedByDescending { it.lastMetAt ?: Instant.MIN }
             .take(4)
             .mapNotNull { summaryById[it.id] }
-        refreshBirthdayAlerts(domainMap.values, today = today)
+        rebuildFollowUpAlerts(today = today, zoneId = zoneId)
+        refreshSerendipityPrompts(domainMap.values, today = today)
         refreshFavorites()
     }
 
@@ -184,6 +223,7 @@ class ContactRepository(
 
     private suspend fun seedDatabaseIfEmpty() {
         val db = database ?: return
+        if (!shouldSeedSampleData()) return
         if (db.contactDao().getContactCount() == 0) {
             val contactsToSeed = initialFullContacts().values.toList()
             val placesToSeed = MockDataProvider.places
@@ -215,6 +255,7 @@ class ContactRepository(
                     fu.resolvedParticipantIds().map { pid -> PersonFollowUpCrossRef(fu.id, pid) }
                 }
             )
+            onSampleDataSeeded()
         }
     }
 
@@ -285,26 +326,78 @@ class ContactRepository(
             zoneId = zoneId
         )
         _upcomingAlerts.update { currentAlerts ->
-            val nonFollowUps = currentAlerts.filterNot { it is UpcomingAlert.FollowUpReminder }
+            val nonFollowUps = currentAlerts.filterNot {
+                it is UpcomingAlert.FollowUpReminder || it is UpcomingAlert.BirthdayAlert
+            }
             reminders + nonFollowUps
         }
     }
 
-    private fun refreshBirthdayAlerts(contacts: Collection<Contact>, today: LocalDate = LocalDate.now()) {
-        val bdayAlerts = alertEngine.computeBirthdayAlerts(contacts, today = today)
-        val serendipityAlerts = alertEngine.computeSerendipityPrompts(
-            contacts = contacts,
-            encounters = _encounters.value,
-            pendingFollowUps = followUps.value,
-            skippedContactIds = alertEngine.skippedIdsFor(today),
-            today = today
-        )
+    private fun refreshSerendipityPrompts(contacts: Collection<Contact>, today: LocalDate = LocalDate.now()) {
+        val serendipityAlerts = if (!serendipityEnabled) {
+            emptyList()
+        } else {
+            alertEngine.computeSerendipityPrompts(
+                contacts = contacts,
+                encounters = _encounters.value,
+                pendingFollowUps = followUps.value,
+                skippedContactIds = alertEngine.skippedIdsFor(today),
+                today = today
+            )
+        }
         _upcomingAlerts.update { currentAlerts ->
             val nonManaged = currentAlerts.filterNot {
-                (it is UpcomingAlert.BirthdayAlert && it.id.startsWith("bday-")) ||
-                    (it is UpcomingAlert.SerendipityPrompt && it.id.startsWith("serendipity-"))
+                it is UpcomingAlert.SerendipityPrompt && it.id.startsWith("serendipity-")
             }
-            bdayAlerts + nonManaged + serendipityAlerts
+            nonManaged + serendipityAlerts
+        }
+    }
+
+    fun reconcileBirthdayReminders(
+        today: LocalDate = LocalDate.now(),
+        zoneId: ZoneId = ZoneId.systemDefault()
+    ) {
+        followUpStore.reconcileBirthdayFollowUps(
+            contacts = _fullContacts.value.values,
+            today = today,
+            zoneId = zoneId
+        )
+        rebuildFollowUpAlerts(today = today, zoneId = zoneId)
+        refreshSerendipityPrompts(_fullContacts.value.values, today = today)
+    }
+
+    private fun setBirthdayReminderEnabled(contactIds: Set<String>, enabled: Boolean) {
+        if (contactIds.isEmpty()) return
+        val now = Instant.now()
+        _fullContacts.update { current ->
+            val mutable = current.toMutableMap()
+            contactIds.forEach { cid ->
+                val existing = mutable[cid] ?: return@forEach
+                if (existing.birthdayReminderEnabled != enabled) {
+                    mutable[cid] = existing.copy(
+                        birthdayReminderEnabled = enabled,
+                        updatedAt = now
+                    )
+                }
+            }
+            mutable
+        }
+        val db = database
+        if (db != null) {
+            val previousJob = lastContactMutationDbJob
+            lastContactMutationDbJob = coroutineScope.launch {
+                previousJob?.join()
+                db.withTransactionSafe {
+                    contactIds.forEach { cid ->
+                        val entity = db.contactDao().getContactById(cid)
+                        if (entity != null && entity.birthdayReminderEnabled != enabled) {
+                            db.contactDao().updateContact(
+                                entity.copy(birthdayReminderEnabled = enabled, updatedAt = now)
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -314,7 +407,7 @@ class ContactRepository(
      */
     fun skipSerendipityPrompt(contactId: String, today: LocalDate = LocalDate.now()) {
         alertEngine.skipSerendipity(contactId, today = today)
-        refreshBirthdayAlerts(_fullContacts.value.values, today = today)
+        refreshSerendipityPrompts(_fullContacts.value.values, today = today)
     }
 
     fun computeSerendipityPrompts(
@@ -424,19 +517,25 @@ class ContactRepository(
     }
 
     fun updateContact(updated: Contact) {
-        _fullContacts.update { it + (updated.id to updated) }
+        val previous = _fullContacts.value[updated.id]
+        val resolvedUpdated = if (previous != null && updated.birthday != null && updated.birthday != previous.birthday) {
+            updated.copy(birthdayReminderEnabled = true)
+        } else {
+            updated
+        }
+        _fullContacts.update { it + (resolvedUpdated.id to resolvedUpdated) }
 
         val applySummaryUpdate: (ContactSummary) -> ContactSummary = { summary ->
-            if (summary.id == updated.id) {
+            if (summary.id == resolvedUpdated.id) {
                 summary.copy(
-                    name = updated.name,
-                    phone = updated.phone,
-                    email = updated.email,
-                    isArchived = updated.isArchived,
-                    isFavorite = updated.isFavorite,
-                    updatedAt = updated.updatedAt,
-                    photoUri = updated.photoUri,
-                    nicknames = updated.aliases
+                    name = resolvedUpdated.name,
+                    phone = resolvedUpdated.phone,
+                    email = resolvedUpdated.email,
+                    isArchived = resolvedUpdated.isArchived,
+                    isFavorite = resolvedUpdated.isFavorite,
+                    updatedAt = resolvedUpdated.updatedAt,
+                    photoUri = resolvedUpdated.photoUri,
+                    nicknames = resolvedUpdated.aliases
                 )
             } else {
                 summary
@@ -445,18 +544,21 @@ class ContactRepository(
         _contacts.update { list -> list.map(applySummaryUpdate) }
         _recentContacts.update { list -> list.map(applySummaryUpdate) }
         refreshFavorites()
+        followUpStore.syncBirthdayFollowUpForContact(resolvedUpdated, previousContact = previous)
+        rebuildFollowUpAlerts()
+        refreshSerendipityPrompts(_fullContacts.value.values)
 
         val db = database
         if (db != null) {
             coroutineScope.launch {
-                db.contactDao().insertContact(updated.toEntity())
-                db.contactDao().deleteContactFtsByContactId(updated.id)
+                db.contactDao().insertContact(resolvedUpdated.toEntity())
+                db.contactDao().deleteContactFtsByContactId(resolvedUpdated.id)
                 db.contactDao().insertContactFts(
                     ContactFtsEntity(
-                        contactId = updated.id,
-                        name = updated.name,
-                        aliases = updated.aliases.joinToString(" "),
-                        notes = updated.notes
+                        contactId = resolvedUpdated.id,
+                        name = resolvedUpdated.name,
+                        aliases = resolvedUpdated.aliases.joinToString(" "),
+                        notes = resolvedUpdated.notes
                     )
                 )
             }
@@ -504,7 +606,8 @@ class ContactRepository(
         _contacts.update { list -> list.map(applySummaryUpdate) }
         _recentContacts.update { list -> list.map(applySummaryUpdate) }
         refreshFavorites()
-        refreshBirthdayAlerts(_fullContacts.value.values)
+        rebuildFollowUpAlerts()
+        refreshSerendipityPrompts(_fullContacts.value.values)
 
         val newlyArchived = updatedContacts.filter { it.isArchived }
         if (newlyArchived.isNotEmpty()) {
@@ -626,7 +729,8 @@ class ContactRepository(
         }
         followUpStore.removeParticipantsFromMemory(deletedIds)
         refreshFavorites()
-        refreshBirthdayAlerts(_fullContacts.value.values)
+        rebuildFollowUpAlerts()
+        refreshSerendipityPrompts(_fullContacts.value.values)
 
         if (existingContacts.isNotEmpty()) {
             val deletedNames = existingContacts.map { it.name }
@@ -949,7 +1053,28 @@ class ContactRepository(
             customProperties = customProperties
         )
         _fullContacts.update { it + (newContact.id to fullContact) }
-        refreshBirthdayAlerts(_fullContacts.value.values)
+
+        val createdFollowUps = mutableListOf<FollowUp>()
+        if (birthday != null) {
+            val nextBirthdayDate = FollowUp.nextAnnualBirthday(birthday, onOrAfter = LocalDate.now())
+            val birthdayFollowUp = FollowUp(
+                id = FollowUp.birthdayFollowUpId(newContact.id),
+                contactId = newContact.id,
+                participantIds = listOf(newContact.id),
+                dueAt = FollowUp.computeDueAt(
+                    date = nextBirthdayDate,
+                    hasExplicitTime = false,
+                    defaultHour = defaultNotificationHour,
+                    defaultMinute = defaultNotificationMinute
+                ),
+                note = FollowUp.defaultBirthdayNote(cleanName),
+                hasExplicitTime = false,
+                kind = FollowUpKind.BIRTHDAY
+            )
+            createdFollowUps += birthdayFollowUp
+            followUpStore.prependInMemory(birthdayFollowUp)
+            alarmScheduler?.scheduleFollowUp(birthdayFollowUp, cleanName)
+        }
 
         if (tagIds.isNotEmpty()) {
             _tags.update { currentTags ->
@@ -963,7 +1088,6 @@ class ContactRepository(
             }
         }
 
-        var createdFollowUp: FollowUp? = null
         if (followUpDays != null && followUpDays > 0) {
             val dueDate = LocalDate.now().plusDays(followUpDays.toLong())
             val followUp = FollowUp(
@@ -979,11 +1103,13 @@ class ContactRepository(
                 note = note.trim().ifEmpty { "Follow up with ${newContact.name}" },
                 hasExplicitTime = false
             )
-            createdFollowUp = followUp
+            createdFollowUps += followUp
             followUpStore.prependInMemory(followUp)
-            rebuildFollowUpAlerts()
             alarmScheduler?.scheduleFollowUp(followUp, newContact.name)
         }
+
+        rebuildFollowUpAlerts()
+        refreshSerendipityPrompts(_fullContacts.value.values)
 
         val db = database
         if (db != null) {
@@ -1002,10 +1128,10 @@ class ContactRepository(
                     db.encounterDao().insertPersonEncounters(
                         listOf(PersonEncounterCrossRef(encounter.id, newContact.id))
                     )
-                    if (createdFollowUp != null) {
-                        db.followUpDao().insertFollowUp(createdFollowUp.toEntity())
+                    createdFollowUps.forEach { createdFu ->
+                        db.followUpDao().insertFollowUp(createdFu.toEntity())
                         db.followUpDao().insertPersonFollowUps(
-                            listOf(PersonFollowUpCrossRef(createdFollowUp.id, newContact.id))
+                            listOf(PersonFollowUpCrossRef(createdFu.id, newContact.id))
                         )
                     }
                 }
@@ -1256,7 +1382,8 @@ class ContactRepository(
             }
         }
         refreshFavorites()
-        refreshBirthdayAlerts(_fullContacts.value.values)
+        rebuildFollowUpAlerts()
+        refreshSerendipityPrompts(_fullContacts.value.values)
 
         val db = database
         if (db != null) {
@@ -1415,6 +1542,18 @@ class ContactRepository(
         followUpStore.setDefaultNotificationTime(defaultNotificationHour, defaultNotificationMinute)
     }
 
+    fun setDefaultSnoozeDays(days: Int) {
+        defaultSnoozeDays = if (days in listOf(1, 3, 7)) days.toLong() else 3L
+    }
+
+    fun resolvedDefaultSnoozeDays(): Long = defaultSnoozeDays
+
+    fun setSerendipityPromptsEnabled(enabled: Boolean) {
+        if (serendipityEnabled == enabled) return
+        serendipityEnabled = enabled
+        refreshSerendipityPrompts(_fullContacts.value.values)
+    }
+
     fun getFollowUpsForContact(contactId: String): Flow<List<FollowUp>> =
         followUpStore.getFollowUpsForContact(contactId)
 
@@ -1470,8 +1609,12 @@ class ContactRepository(
         followUpStore.deleteFollowUps(followUpIds)
     }
 
-    fun markFollowUpDone(alertId: String, doneAt: Instant = Instant.now()) {
-        followUpStore.markFollowUpDone(alertId, doneAt)
+    fun markFollowUpDone(
+        alertId: String,
+        doneAt: Instant = Instant.now(),
+        zoneId: ZoneId = ZoneId.systemDefault()
+    ) {
+        followUpStore.markFollowUpDone(alertId, doneAt, zoneId)
     }
 
     fun reopenFollowUp(alertId: String) {
@@ -1480,9 +1623,188 @@ class ContactRepository(
 
     fun undoLastFollowUpMutation(): Boolean = followUpStore.undoLastMutation()
 
+    suspend fun buildBackupSnapshot(): BackupSnapshot {
+        val db = database
+        return if (db != null) {
+            val contacts = db.contactDao().getAllContacts().map { it.toDomain() }
+            val encRefs = db.encounterDao().getAllPersonEncounters()
+                .groupBy({ it.encounterId }, { it.contactId })
+            val encounters = db.encounterDao().getAllEncountersFlow().firstOrNull().orEmpty()
+                .map { it.toDomain(encRefs[it.id].orEmpty()) }
+            val places = db.placeDao().getAllPlacesFlow().firstOrNull().orEmpty().map { it.toDomain() }
+            val tags = db.tagDao().getAllTagsFlow().firstOrNull().orEmpty().map { it.toDomain() }
+            val fuRefs = db.followUpDao().getAllPersonFollowUps()
+                .groupBy({ it.followUpId }, { it.contactId })
+            val followUps = db.followUpDao().getAllFollowUps()
+                .map { it.toDomain(fuRefs[it.id].orEmpty()) }
+            BackupSnapshot(
+                version = BackupSnapshot.CURRENT_VERSION,
+                exportedAt = Instant.now().toString(),
+                contacts = contacts,
+                encounters = encounters,
+                places = places,
+                tags = tags,
+                followUps = followUps
+            )
+        } else {
+            BackupSnapshot(
+                version = BackupSnapshot.CURRENT_VERSION,
+                exportedAt = Instant.now().toString(),
+                contacts = _fullContacts.value.values.toList(),
+                encounters = _encounters.value,
+                places = _places.value,
+                tags = _tags.value,
+                followUps = followUpStore.followUps.value
+            )
+        }
+    }
+
+    suspend fun restoreBackupSnapshot(snapshot: BackupSnapshot, mode: RestoreMode) {
+        val db = database
+        if (db != null) {
+            db.withTransactionSafe {
+                if (mode == RestoreMode.REPLACE_ALL) {
+                    db.followUpDao().deleteAllPersonFollowUps()
+                    db.followUpDao().deleteAllFollowUps()
+                    db.encounterDao().deleteAllPersonEncounters()
+                    db.encounterDao().deleteAllEncounters()
+                    db.contactDao().deleteAllContactFts()
+                    db.contactDao().deleteAllContacts()
+                    db.placeDao().deleteAllPlaces()
+                    db.tagDao().deleteAllTags()
+                }
+                db.tagDao().insertTags(snapshot.tags.map { it.toEntity() })
+                db.placeDao().insertPlaces(snapshot.places.map { it.toEntity() })
+                db.contactDao().insertContacts(snapshot.contacts.map { it.toEntity() })
+                db.contactDao().insertContactFtsList(
+                    snapshot.contacts.map { contact ->
+                        ContactFtsEntity(
+                            contactId = contact.id,
+                            name = contact.name,
+                            aliases = contact.aliases.joinToString(" "),
+                            notes = contact.notes
+                        )
+                    }
+                )
+                db.encounterDao().insertEncounters(snapshot.encounters.map { it.toEntity() })
+                db.encounterDao().insertPersonEncounters(
+                    snapshot.encounters.flatMap { enc ->
+                        enc.resolvedParticipantIds().map { pid -> PersonEncounterCrossRef(enc.id, pid) }
+                    }
+                )
+                db.followUpDao().insertFollowUps(snapshot.followUps.map { it.toEntity() })
+                db.followUpDao().insertPersonFollowUps(
+                    snapshot.followUps.flatMap { fu ->
+                        fu.resolvedParticipantIds().map { pid -> PersonFollowUpCrossRef(fu.id, pid) }
+                    }
+                )
+            }
+            val allContacts = db.contactDao().getAllContacts()
+            val allTags = db.tagDao().getAllTagsFlow().firstOrNull().orEmpty()
+            val allEncounters = db.encounterDao().getAllEncountersFlow().firstOrNull().orEmpty()
+            val encRefs = db.encounterDao().getAllPersonEncounters()
+                .groupBy({ it.encounterId }, { it.contactId })
+            val allPlaces = db.placeDao().getAllPlacesFlow().firstOrNull().orEmpty()
+            val allFollowUps = db.followUpDao().getAllFollowUps()
+            val fuRefs = db.followUpDao().getAllPersonFollowUps()
+                .groupBy({ it.followUpId }, { it.contactId })
+            _places.value = allPlaces.map { it.toDomain() }
+            _encounters.value = allEncounters.map { it.toDomain(encRefs[it.id].orEmpty()) }
+            followUpStore.replaceInMemory(allFollowUps.map { it.toDomain(fuRefs[it.id].orEmpty()) })
+            lastAppliedContactsSnapshot = null
+            applyContactsAndTags(allContacts, allTags)
+        } else {
+            if (mode == RestoreMode.REPLACE_ALL) {
+                undoStore.clear()
+                _tags.value = snapshot.tags
+                _places.value = snapshot.places
+                _encounters.value = snapshot.encounters
+                _fullContacts.value = snapshot.contacts.associateBy { it.id }
+                followUpStore.replaceInMemory(snapshot.followUps)
+            } else {
+                val mergedTags = (_tags.value.associateBy { it.id } + snapshot.tags.associateBy { it.id }).values.toList()
+                val mergedPlaces = (_places.value.associateBy { it.id } + snapshot.places.associateBy { it.id }).values.toList()
+                val mergedEncounters = (_encounters.value.associateBy { it.id } + snapshot.encounters.associateBy { it.id }).values.toList()
+                val mergedContacts = _fullContacts.value + snapshot.contacts.associateBy { it.id }
+                val mergedFollowUps = (followUpStore.followUps.value.associateBy { it.id } + snapshot.followUps.associateBy { it.id }).values.toList()
+                _tags.value = mergedTags
+                _places.value = mergedPlaces
+                _encounters.value = mergedEncounters
+                _fullContacts.value = mergedContacts
+                followUpStore.replaceInMemory(mergedFollowUps)
+            }
+            rebuildDerivedContactLists()
+        }
+        onSampleDataSeeded()
+    }
+
+    suspend fun clearSampleData(): Int {
+        val sampleIds = initialFullContacts().keys
+        val existingSampleIds = _fullContacts.value.keys.intersect(sampleIds)
+        if (existingSampleIds.isNotEmpty()) {
+            deleteContacts(existingSampleIds.toSet())
+        }
+        onSampleDataSeeded()
+        return existingSampleIds.size
+    }
+
+    suspend fun deleteAllData() {
+        undoStore.clear()
+        val db = database
+        if (db != null) {
+            db.withTransactionSafe {
+                db.followUpDao().deleteAllPersonFollowUps()
+                db.followUpDao().deleteAllFollowUps()
+                db.encounterDao().deleteAllPersonEncounters()
+                db.encounterDao().deleteAllEncounters()
+                db.contactDao().deleteAllContactFts()
+                db.contactDao().deleteAllContacts()
+                db.placeDao().deleteAllPlaces()
+                db.tagDao().deleteAllTags()
+            }
+        }
+        _fullContacts.value = emptyMap()
+        _contacts.value = emptyList()
+        _recentContacts.value = emptyList()
+        _favoriteContacts.value = emptyList()
+        _places.value = emptyList()
+        _tags.value = emptyList()
+        _encounters.value = emptyList()
+        followUpStore.replaceInMemory(emptyList())
+        _upcomingAlerts.value = emptyList()
+        refreshSerendipityPrompts(emptyList())
+        refreshFavorites()
+        onSampleDataSeeded()
+    }
+
+    private fun rebuildDerivedContactLists() {
+        val domainTags = _tags.value
+        val tagsById = domainTags.associateBy { it.id }
+        val today = LocalDate.now()
+        val zoneId = ZoneId.systemDefault()
+        val summaries = _fullContacts.value.values.map { contact ->
+            contact.toSummary(
+                availableTags = domainTags,
+                tagsById = tagsById,
+                today = today,
+                zoneId = zoneId
+            )
+        }
+        _contacts.value = summaries
+        val summaryById = summaries.associateBy { it.id }
+        _recentContacts.value = _fullContacts.value.values
+            .filterNot { it.isArchived }
+            .sortedByDescending { it.lastMetAt ?: Instant.MIN }
+            .take(4)
+            .mapNotNull { summaryById[it.id] }
+        rebuildFollowUpAlerts(today = today, zoneId = zoneId)
+        refreshSerendipityPrompts(_fullContacts.value.values, today = today)
+        refreshFavorites()
+    }
+
     fun snoozeFollowUp(
         alertId: String,
-        days: Long = 3,
+        days: Long = defaultSnoozeDays,
         defaultHour: Int = defaultNotificationHour,
         defaultMinute: Int = defaultNotificationMinute,
         zoneId: ZoneId = ZoneId.systemDefault()

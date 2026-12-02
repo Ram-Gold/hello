@@ -160,7 +160,7 @@ class NavigationTransitionTest {
         assertTrue(shouldHideFloatingDock(PersonDetailRoute.ROUTE_PATTERN, isDetailSelectionMode = true))
 
         assertTrue(shouldHideFloatingDock(SettingsRoute.ROUTE_NAME))
-        assertTrue(shouldHideFloatingDock(SettingsTerminologyRoute.ROUTE_NAME))
+        assertTrue(shouldHideFloatingDock(SettingsFlowsRoute.ROUTE_NAME))
         assertTrue(shouldHideFloatingDock(SettingsTagsRoute.ROUTE_NAME))
         assertTrue(shouldHideFloatingDock(SettingsDataRoute.ROUTE_NAME))
         assertTrue(shouldHideFloatingDock(SettingsAppearanceRoute.ROUTE_NAME))

@@ -18,9 +18,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -48,6 +45,7 @@ import com.example.hello.domain.model.Tag
 import com.example.hello.ui.components.TagColorCache
 import com.example.hello.ui.components.TagPillDefaults
 import com.example.hello.ui.theme.LocalIsDarkTheme
+import com.example.hello.ui.components.HelloIcons
 
 object TagColorPalette {
     val PALETTE_HEX = com.example.hello.domain.model.TagColorPalette.PALETTE_HEX
@@ -96,7 +94,7 @@ private fun TagColorSwatchGrid(
             ) {
                 if (isSelected) {
                     Icon(
-                        imageVector = Icons.Rounded.Check,
+                        imageVector = HelloIcons.Check,
                         contentDescription = null,
                         tint = resolved.selectedContent,
                         modifier = Modifier.size(16.dp)
@@ -122,7 +120,7 @@ fun AddTagDialog(
         title = {
             Text(
                 text = "New Tag",
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold)
             )
         },
         text = {
@@ -181,7 +179,7 @@ fun EditTagDialog(
         title = {
             Text(
                 text = "Edit ${tag.name}",
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold)
             )
         },
         text = {
@@ -221,7 +219,7 @@ fun EditTagDialog(
                     onClick = onDelete,
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
                 ) {
-                    Icon(Icons.Rounded.DeleteOutline, null, modifier = Modifier.size(16.dp))
+                    Icon(HelloIcons.Trash2, null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
                     Text("Delete")
                 }
@@ -247,7 +245,7 @@ fun MergeTagDialog(
         title = {
             Text(
                 text = "Merge ${sourceTag.name}",
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold)
             )
         },
         text = {

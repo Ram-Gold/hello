@@ -18,7 +18,7 @@ enum class CaptureComponentType(
     EMAIL("Email", "Email address"),
     PHONE("Phone", "Phone number"),
     BIRTHDAY("Birthday", "When is their birthday?"),
-    CADENCE("Cadence", "How often to keep in touch?"),
+    CADENCE("Reminder", "When should we remind you?"),
     CUSTOM("Custom Field", "Custom property"),
     NOTE("Note", "Any notes or memories?")
 }

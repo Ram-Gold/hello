@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import java.time.DayOfWeek
 
 class FakeUserPreferencesRepository(
     initialPreferences: UserPreferences = UserPreferences()
@@ -51,6 +52,27 @@ class FakeUserPreferencesRepository(
 
     override suspend fun setCheckInDigestFrequency(frequency: CheckInDigestFrequency) {
         _prefs.update { it.copy(checkInDigestFrequency = frequency) }
+    }
+
+    override suspend fun setDefaultSnoozeDays(days: Int) {
+        val safeDays = if (days in listOf(1, 3, 7)) days else 3
+        _prefs.update { it.copy(defaultSnoozeDays = safeDays) }
+    }
+
+    override suspend fun setCheckInDigestWeekday(weekday: DayOfWeek) {
+        _prefs.update { it.copy(checkInDigestWeekday = weekday) }
+    }
+
+    override suspend fun setSerendipityPromptsEnabled(enabled: Boolean) {
+        _prefs.update { it.copy(serendipityPromptsEnabled = enabled) }
+    }
+
+    override suspend fun setHapticsEnabled(enabled: Boolean) {
+        _prefs.update { it.copy(hapticsEnabled = enabled) }
+    }
+
+    override suspend fun setHasSeededSampleData(seeded: Boolean) {
+        _prefs.update { it.copy(hasSeededSampleData = seeded) }
     }
 
     override suspend fun setActiveFlowPresetId(presetId: String) {

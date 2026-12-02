@@ -19,12 +19,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.ArrowDownward
-import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
@@ -53,6 +47,9 @@ import com.example.hello.domain.model.CaptureComponentType
 import com.example.hello.domain.model.FlowPreset
 import com.example.hello.ui.components.HelloToastDefaults
 import com.example.hello.ui.components.HelloToastHost
+import com.example.hello.ui.components.HelloIcons
+import com.example.hello.ui.components.TOAST_DURATION_INFORMATIONAL_MS
+import com.example.hello.ui.components.showHelloToast
 
 @Composable
 fun SettingsFlowsScreen(
@@ -66,10 +63,12 @@ fun SettingsFlowsScreen(
     var pendingDeletePreset by remember { mutableStateOf<FlowPreset?>(null) }
 
     LaunchedEffect(uiState.userMessage) {
-        uiState.userMessage?.let { msg ->
-            snackbarHostState.showSnackbar(msg)
-            onEvent(SettingsUiEvent.OnDismissUserMessage)
-        }
+        val msg = uiState.userMessage ?: return@LaunchedEffect
+        onEvent(SettingsUiEvent.OnDismissUserMessage)
+        snackbarHostState.showHelloToast(
+            message = msg,
+            durationMs = TOAST_DURATION_INFORMATIONAL_MS
+        )
     }
 
     val editingPreset = uiState.selectedEditingPreset
@@ -85,7 +84,7 @@ fun SettingsFlowsScreen(
         },
         topBar = {
             PixelStyleTopBar(
-                title = "Capture Flows",
+                title = "Capture Flow",
                 onNavigateBack = onNavigateBack,
                 modifier = Modifier.padding(
                     top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -101,7 +100,7 @@ fun SettingsFlowsScreen(
                         modifier = Modifier.size(44.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Add,
+                            imageVector = HelloIcons.Plus,
                             contentDescription = "New Flow Preset",
                             modifier = Modifier.size(20.dp)
                         )
@@ -144,8 +143,10 @@ fun SettingsFlowsScreen(
             // Section 2: Edit Components of Selected Preset
             if (editingPreset != null) {
                 item {
-                    SettingsSubsection(title = "${editingPreset.name} Steps") {
-                        val components = editingPreset.components
+                    SettingsSubsection(title = "${editingPreset.name} Capture Components") {
+                        val components = editingPreset.components.filter {
+                            it.type != CaptureComponentType.NAME && it.type != CaptureComponentType.NOTE
+                        }
                         components.forEachIndexed { compIndex, component ->
                             val isFirst = compIndex == 0
                             val isLast = compIndex == components.size - 1
@@ -205,10 +206,10 @@ fun SettingsFlowsScreen(
                                                 onEvent(SettingsUiEvent.OnMoveComponentUp(editingPreset.id, component.id))
                                             },
                                             enabled = !isFirst,
-                                            modifier = Modifier.size(36.dp)
+                                            modifier = Modifier.size(48.dp)
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Rounded.ArrowUpward,
+                                                imageVector = HelloIcons.ArrowUp,
                                                 contentDescription = "Move Up",
                                                 tint = if (!isFirst) {
                                                     MaterialTheme.colorScheme.onSurfaceVariant
@@ -224,10 +225,10 @@ fun SettingsFlowsScreen(
                                                 onEvent(SettingsUiEvent.OnMoveComponentDown(editingPreset.id, component.id))
                                             },
                                             enabled = !isLast,
-                                            modifier = Modifier.size(36.dp)
+                                            modifier = Modifier.size(48.dp)
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Rounded.ArrowDownward,
+                                                imageVector = HelloIcons.ArrowDown,
                                                 contentDescription = "Move Down",
                                                 tint = if (!isLast) {
                                                     MaterialTheme.colorScheme.onSurfaceVariant
@@ -264,12 +265,12 @@ fun SettingsFlowsScreen(
                 item {
                     SettingsSubsection(title = "Flow Actions") {
                         SettingsItem(
-                            title = "Add Step",
+                            title = "Add Component",
                             subtitle = "Add another field to this capture flow",
                             shape = shapeFor(0, 2),
                             leadingIcon = {
                                 Icon(
-                                    imageVector = Icons.Rounded.Add,
+                                    imageVector = HelloIcons.Plus,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.primary
                                 )
@@ -279,12 +280,12 @@ fun SettingsFlowsScreen(
 
                         if (editingPreset.isSystemPreset) {
                             SettingsItem(
-                                title = "Reset Steps",
-                                subtitle = "Restore default step order and fields",
+                                title = "Reset Components",
+                                subtitle = "Restore default component order and fields",
                                 shape = shapeFor(1, 2),
                                 leadingIcon = {
                                     Icon(
-                                        imageVector = Icons.Rounded.Refresh,
+                                        imageVector = HelloIcons.RefreshCw,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.primary
                                     )
@@ -301,7 +302,7 @@ fun SettingsFlowsScreen(
                                 titleColor = MaterialTheme.colorScheme.error,
                                 leadingIcon = {
                                     Icon(
-                                        imageVector = Icons.Rounded.Delete,
+                                        imageVector = HelloIcons.Trash2,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.error
                                     )
@@ -389,16 +390,18 @@ fun SettingsFlowsScreen(
         )
     }
 
-    // Dialog: Add Step Component
+    // Dialog: Add Capture Component
     if (showAddComponentDialog && editingPreset != null) {
         val existingTypes = editingPreset.components.map { it.type }.toSet()
         val availableTypes = CaptureComponentType.entries.filter {
-            it != CaptureComponentType.CADENCE && (it == CaptureComponentType.CUSTOM || it !in existingTypes)
+            it != CaptureComponentType.NAME &&
+                it != CaptureComponentType.NOTE &&
+                (it == CaptureComponentType.CUSTOM || it !in existingTypes)
         }
 
         AlertDialog(
             onDismissRequest = { showAddComponentDialog = false },
-            title = { Text("Add Step to ${editingPreset.name}") },
+            title = { Text("Add Component to ${editingPreset.name}") },
             text = {
                 Column(
                     modifier = Modifier
@@ -441,7 +444,7 @@ fun SettingsFlowsScreen(
                                     )
                                 }
                                 Icon(
-                                    imageVector = Icons.Rounded.Add,
+                                    imageVector = HelloIcons.Plus,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.primary
                                 )

@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.hello.data.preferences.UserPreferencesRepository
 import com.example.hello.data.repository.ContactRepository
+import com.example.hello.domain.model.FollowUp
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -33,7 +34,7 @@ class PersonDetailViewModel(
         val initialContactFollowUps = repository.followUps.value
             .filter { contactId in it.resolvedParticipantIds() }
         val initialReminders = initialContactFollowUps
-            .filter { !it.isDone }
+            .filter { FollowUp.isVisibleWithinHorizon(it, horizonDays = FollowUp.BIRTHDAY_TIMELINE_HORIZON_DAYS) }
             .sortedBy { it.dueAt }
         val initialCompletedReminders = initialContactFollowUps
             .filter { it.isDone }
@@ -83,7 +84,7 @@ class PersonDetailViewModel(
             val summary = allContacts.firstOrNull { it.id == contactId }
             val isFavorite = contact?.isFavorite ?: (summary?.isFavorite ?: false)
             val pendingReminders = contactFollowUps
-                .filter { !it.isDone }
+                .filter { FollowUp.isVisibleWithinHorizon(it, horizonDays = FollowUp.BIRTHDAY_TIMELINE_HORIZON_DAYS) }
                 .sortedBy { it.dueAt }
             val completedReminders = contactFollowUps
                 .filter { it.isDone }
@@ -297,15 +298,16 @@ class PersonDetailViewModel(
             }
             is PersonDetailUiEvent.OnSnoozeReminder -> {
                 val state = _uiState.value
+                val snoozeDays = repository.resolvedDefaultSnoozeDays()
                 repository.snoozeFollowUp(
                     alertId = event.followUpId,
-                    days = 3L,
+                    days = snoozeDays,
                     defaultHour = state.defaultNotificationHour,
                     defaultMinute = state.defaultNotificationMinute
                 )
                 _uiState.update {
                     it.copy(
-                        userMessage = "Snoozed for 3 days",
+                        userMessage = "Snoozed for $snoozeDays day${if (snoozeDays == 1L) "" else "s"}",
                         undoKind = PersonDetailUndoKind.NONE
                     )
                 }

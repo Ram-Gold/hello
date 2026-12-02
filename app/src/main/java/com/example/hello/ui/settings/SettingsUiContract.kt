@@ -8,6 +8,16 @@ import com.example.hello.domain.model.CaptureComponentType
 import com.example.hello.domain.model.FlowPreset
 import com.example.hello.domain.model.RelationshipTerminology
 import com.example.hello.domain.model.Tag
+import com.example.hello.platform.portability.BackupSnapshot
+import com.example.hello.platform.portability.RestoreMode
+import java.time.DayOfWeek
+
+data class DatabaseStats(
+    val contactsCount: Int = 0,
+    val encountersCount: Int = 0,
+    val upcomingRemindersCount: Int = 0,
+    val tagsCount: Int = 0
+)
 
 data class SettingsUiState(
     val userName: String = "Alex",
@@ -18,6 +28,9 @@ data class SettingsUiState(
     val editingTag: Tag? = null,
     val mergingSourceTag: Tag? = null,
     val isExporting: Boolean = false,
+    val isRestoring: Boolean = false,
+    val databaseStats: DatabaseStats = DatabaseStats(),
+    val pendingRestoreSnapshot: BackupSnapshot? = null,
     val userMessage: String? = null,
     val exportSharePayload: String? = null,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
@@ -27,7 +40,11 @@ data class SettingsUiState(
     val reduceAnimations: Boolean = false,
     val notificationHour: Int = 9,
     val notificationMinute: Int = 0,
+    val defaultSnoozeDays: Int = 3,
     val checkInDigestFrequency: CheckInDigestFrequency = CheckInDigestFrequency.OFF,
+    val checkInDigestWeekday: DayOfWeek = DayOfWeek.SUNDAY,
+    val serendipityPromptsEnabled: Boolean = true,
+    val hapticsEnabled: Boolean = true,
     // Capture Flows Settings (ADR-0012)
     val activeFlowPresetId: String = "preset_default",
     val flowPresets: List<FlowPreset> = emptyList(),
@@ -53,9 +70,14 @@ sealed interface SettingsUiEvent {
     data class OnDeleteTag(val tagId: String) : SettingsUiEvent
     data object OnUndoDeleteTag : SettingsUiEvent
     data class OnStartExportBundle(val outputUri: String? = null) : SettingsUiEvent
-    data object OnExportMarkdownZip : SettingsUiEvent
     data object OnExportBackupJson : SettingsUiEvent
-    data object OnRebuildCache : SettingsUiEvent
+    data class OnSaveBackupSnapshotToUri(val outputUri: String) : SettingsUiEvent
+    data class OnRestoreBackupFromUri(val inputUri: String) : SettingsUiEvent
+    data class OnPrepareRestoreBackup(val json: String) : SettingsUiEvent
+    data object OnDismissRestoreDialog : SettingsUiEvent
+    data class OnConfirmRestoreBackup(val mode: RestoreMode) : SettingsUiEvent
+    data object OnClearSampleData : SettingsUiEvent
+    data object OnDeleteAllData : SettingsUiEvent
     data object OnDismissUserMessage : SettingsUiEvent
     data object OnClearExportPayload : SettingsUiEvent
     data class OnSelectThemeMode(val themeMode: ThemeMode) : SettingsUiEvent
@@ -64,7 +86,11 @@ sealed interface SettingsUiEvent {
     data class OnToggleDynamicColor(val enabled: Boolean) : SettingsUiEvent
     data class OnToggleReduceAnimations(val enabled: Boolean) : SettingsUiEvent
     data class OnSetNotificationTime(val hour: Int, val minute: Int) : SettingsUiEvent
+    data class OnSelectDefaultSnoozeDays(val days: Int) : SettingsUiEvent
     data class OnSelectCheckInDigestFrequency(val frequency: CheckInDigestFrequency) : SettingsUiEvent
+    data class OnSelectCheckInDigestWeekday(val weekday: DayOfWeek) : SettingsUiEvent
+    data class OnToggleSerendipityPrompts(val enabled: Boolean) : SettingsUiEvent
+    data class OnToggleHaptics(val enabled: Boolean) : SettingsUiEvent
 
     // Capture Flows Events
     data class OnSelectActiveFlowPreset(val presetId: String) : SettingsUiEvent

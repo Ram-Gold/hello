@@ -3,6 +3,7 @@ package com.example.hello.ui.settings
 import android.content.res.Configuration
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -13,16 +14,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.ui.Alignment
+import com.example.hello.domain.model.TagColorPalette
+import com.example.hello.ui.components.TagColorCache
+import com.example.hello.ui.theme.LocalIsDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.AltRoute
-import androidx.compose.material.icons.automirrored.rounded.Label
-import androidx.compose.material.icons.rounded.AccountCircle
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -32,8 +30,15 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import android.text.format.DateFormat
+import androidx.compose.ui.platform.LocalContext
 import com.example.hello.ui.components.HelloToastDefaults
 import com.example.hello.ui.components.HelloToastHost
+import com.example.hello.ui.components.TOAST_DURATION_INFORMATIONAL_MS
+import com.example.hello.ui.components.showHelloToast
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,28 +53,20 @@ import androidx.compose.ui.unit.dp
 import com.example.hello.domain.model.RelationshipTerminology
 import com.example.hello.ui.components.ClearTextTrailingIcon
 import com.example.hello.ui.theme.HelloTheme
+import com.example.hello.ui.components.HelloIcons
 
-private val PROFILE_COLORS_DARK = Color(0xFF3E2D1A) to Color(0xFFFFCC99)
-private val PROFILE_COLORS_LIGHT = Color(0xFFFBE4D5) to Color(0xFFC05E28)
-private val FLOW_COLORS_DARK = Color(0xFF4A2800) to Color(0xFFFFC07F)
-private val FLOW_COLORS_LIGHT = Color(0xFFFFECD6) to Color(0xFF9E5400)
-private val TAG_COLORS_DARK = Color(0xFF2B4426) to Color(0xFFB5CBAE)
-private val TAG_COLORS_LIGHT = Color(0xFFE2EEDF) to Color(0xFF436B3D)
-private val DATA_COLORS_DARK = Color(0xFF1E3852) to Color(0xFFB8D4EE)
-private val DATA_COLORS_LIGHT = Color(0xFFDBE7F3) to Color(0xFF265077)
-private val APP_COLORS_DARK = Color(0xFF4C182C) to Color(0xFFFFAFD0)
-private val APP_COLORS_LIGHT = Color(0xFFFFD8E4) to Color(0xFF7D2B4A)
-private val PREF_COLORS_DARK = Color(0xFF522E00) to Color(0xFFFFB77C)
-private val PREF_COLORS_LIGHT = Color(0xFFFFE0C2) to Color(0xFF8C4C00)
-private val ABOUT_COLORS_DARK = Color(0xFF383431) to Color(0xFFD6CEC7)
-private val ABOUT_COLORS_LIGHT = Color(0xFFEBE5DF) to Color(0xFF4B4642)
+private fun settingsBadgeColors(paletteName: String, isDark: Boolean): Pair<Color, Color> {
+    val spec = TagColorPalette.PALETTE.firstOrNull { it.name == paletteName }
+        ?: TagColorPalette.PALETTE.first()
+    val tone = if (isDark) spec.dark else spec.light
+    return TagColorCache.parseColor(tone.containerHex) to TagColorCache.parseColor(tone.contentHex)
+}
 
 @Composable
 fun SettingsScreen(
     uiState: SettingsUiState,
     onEvent: (SettingsUiEvent) -> Unit,
     onNavigateBack: () -> Unit,
-    onNavigateToTerminology: () -> Unit = {},
     onNavigateToFlows: () -> Unit = {},
     onNavigateToTags: () -> Unit = {},
     onNavigateToData: () -> Unit = {},
@@ -78,14 +75,17 @@ fun SettingsScreen(
     onNavigateToAbout: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val isDark = LocalIsDarkTheme.current
 
     LaunchedEffect(uiState.userMessage) {
-        uiState.userMessage?.let { msg ->
-            snackbarHostState.showSnackbar(msg)
-            onEvent(SettingsUiEvent.OnDismissUserMessage)
-        }
+        val msg = uiState.userMessage ?: return@LaunchedEffect
+        onEvent(SettingsUiEvent.OnDismissUserMessage)
+        snackbarHostState.showHelloToast(
+            message = msg,
+            durationMs = TOAST_DURATION_INFORMATIONAL_MS
+        )
     }
 
     Scaffold(
@@ -107,112 +107,125 @@ fun SettingsScreen(
             )
         }
     ) { innerPadding ->
-        LazyColumn(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
-            contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = 8.dp,
-                bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 24.dp
-            ),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            contentAlignment = Alignment.TopCenter
         ) {
-            item {
-                val totalItems = 7
-                ExpressiveSettingsGroup {
-                    // 0. Profile / Name
-                    val profileColors = if (isDark) PROFILE_COLORS_DARK else PROFILE_COLORS_LIGHT
-                    ExpressiveNavigationItem(
-                        title = "Your Name",
-                        subtitle = "${uiState.userName}, tap to edit greeting name",
-                        icon = Icons.Rounded.AccountCircle,
-                        colors = profileColors,
-                        onClick = { onEvent(SettingsUiEvent.OnOpenEditNameDialog) },
-                        shape = shapeFor(0, totalItems)
-                    )
+            LazyColumn(
+                modifier = Modifier
+                    .widthIn(max = 680.dp)
+                    .fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = 20.dp,
+                    end = 20.dp,
+                    top = 8.dp,
+                    bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 24.dp
+                ),
+                verticalArrangement = Arrangement.spacedBy(20.dp)
+            ) {
+                item {
+                    SettingsSubsection(title = "Personal") {
+                        val profileColors = remember(isDark) { settingsBadgeColors("Peach", isDark) }
+                        ExpressiveNavigationItem(
+                            title = "Your Name",
+                            subtitle = "${uiState.userName}, tap to edit greeting name",
+                            icon = HelloIcons.User,
+                            colors = profileColors,
+                            onClick = { onEvent(SettingsUiEvent.OnOpenEditNameDialog) },
+                            shape = shapeFor(0, 3)
+                        )
 
-                    // 1. Capture Flows (ADR-0012)
-                    val flowColors = if (isDark) FLOW_COLORS_DARK else FLOW_COLORS_LIGHT
-                    val activePresetName = uiState.flowPresets.firstOrNull { it.id == uiState.activeFlowPresetId }?.name ?: "Default"
-                    ExpressiveNavigationItem(
-                        title = "Capture Flows",
-                        subtitle = "$activePresetName, default capture steps",
-                        icon = Icons.AutoMirrored.Rounded.AltRoute,
-                        colors = flowColors,
-                        onClick = onNavigateToFlows,
-                        shape = shapeFor(1, totalItems)
-                    )
-
-                    // 2. Tag Taxonomy
-                    val tagColors = if (isDark) TAG_COLORS_DARK else TAG_COLORS_LIGHT
-                    ExpressiveNavigationItem(
-                        title = "Tag Taxonomy",
-                        subtitle = "${uiState.tags.size} active tags",
-                        icon = Icons.AutoMirrored.Rounded.Label,
-                        colors = tagColors,
-                        onClick = onNavigateToTags,
-                        shape = shapeFor(2, totalItems),
-                        trailingBadge = {
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh
-                            ) {
-                                Text(
-                                    text = "${uiState.tags.size}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                )
+                        val tagColors = remember(isDark) { settingsBadgeColors("Sage", isDark) }
+                        ExpressiveNavigationItem(
+                            title = "Directory & Tags",
+                            subtitle = "${uiState.terminology.pluralTitle}, ${uiState.tags.size} active tags",
+                            icon = HelloIcons.Tag,
+                            colors = tagColors,
+                            onClick = onNavigateToTags,
+                            shape = shapeFor(1, 3),
+                            trailingBadge = {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh
+                                ) {
+                                    Text(
+                                        text = "${uiState.tags.size}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
                             }
-                        }
-                    )
+                        )
 
-                    // 3. Data & Sovereign Storage
-                    val dataColors = if (isDark) DATA_COLORS_DARK else DATA_COLORS_LIGHT
-                    ExpressiveNavigationItem(
-                        title = "Data & Storage",
-                        subtitle = "SQLite canonical truth, export bundles, and backups",
-                        icon = Icons.Rounded.Storage,
-                        colors = dataColors,
-                        onClick = onNavigateToData,
-                        shape = shapeFor(3, totalItems)
-                    )
+                        val flowColors = remember(isDark) { settingsBadgeColors("Amber", isDark) }
+                        val activePresetName = uiState.flowPresets.firstOrNull { it.id == uiState.activeFlowPresetId }?.name ?: "Default"
+                        ExpressiveNavigationItem(
+                            title = "Capture Flow",
+                            subtitle = "$activePresetName, Quick Add buttons",
+                            icon = HelloIcons.Zap,
+                            colors = flowColors,
+                            onClick = onNavigateToFlows,
+                            shape = shapeFor(2, 3)
+                        )
+                    }
+                }
 
-                    // 4. Appearance
-                    val appColors = if (isDark) APP_COLORS_DARK else APP_COLORS_LIGHT
-                    val motionSubtitle = if (uiState.reduceAnimations) "Reduced motion (0ms)" else "Standard motion"
-                    ExpressiveNavigationItem(
-                        title = "Appearance",
-                        subtitle = "${uiState.themeMode.title}, $motionSubtitle",
-                        icon = Icons.Rounded.Palette,
-                        colors = appColors,
-                        onClick = onNavigateToAppearance,
-                        shape = shapeFor(4, totalItems)
-                    )
+                item {
+                    SettingsSubsection(title = "Schedule & Feel") {
+                        val prefColors = remember(isDark) { settingsBadgeColors("Rose", isDark) }
+                        val formattedTime = formatReminderTime(
+                            context,
+                            uiState.notificationHour,
+                            uiState.notificationMinute
+                        )
+                        ExpressiveNavigationItem(
+                            title = "Notifications & Schedule",
+                            subtitle = "Reminders at $formattedTime, ${uiState.defaultSnoozeDays}d snooze",
+                            icon = HelloIcons.Bell,
+                            colors = prefColors,
+                            onClick = onNavigateToPreferences,
+                            shape = shapeFor(0, 2)
+                        )
 
-                    // 5. Preferences
-                    val prefColors = if (isDark) PREF_COLORS_DARK else PREF_COLORS_LIGHT
-                    ExpressiveNavigationItem(
-                        title = "Preferences",
-                        subtitle = "Notifications at ${uiState.notificationHour}:00, Location",
-                        icon = Icons.Rounded.Settings,
-                        colors = prefColors,
-                        onClick = onNavigateToPreferences,
-                        shape = shapeFor(5, totalItems)
-                    )
+                        val appColors = remember(isDark) { settingsBadgeColors("Lavender", isDark) }
+                        val motionSubtitle = if (uiState.reduceAnimations) "Reduced motion" else "Standard motion"
+                        val hapticsSubtitle = if (uiState.hapticsEnabled) "Haptics on" else "Haptics muted"
+                        ExpressiveNavigationItem(
+                            title = "Appearance & Feel",
+                            subtitle = "${uiState.themeMode.title}, $motionSubtitle, $hapticsSubtitle",
+                            icon = HelloIcons.Droplet,
+                            colors = appColors,
+                            onClick = onNavigateToAppearance,
+                            shape = shapeFor(1, 2)
+                        )
+                    }
+                }
 
-                    // 6. About Hello
-                    val aboutColors = if (isDark) ABOUT_COLORS_DARK else ABOUT_COLORS_LIGHT
-                    ExpressiveNavigationItem(
-                        title = "About Hello",
-                        subtitle = "v1.0.0-alpha, local-first with no backend",
-                        icon = Icons.Rounded.Info,
-                        colors = aboutColors,
-                        onClick = onNavigateToAbout,
-                        shape = shapeFor(6, totalItems)
-                    )
+                item {
+                    SettingsSubsection(title = "Data & About") {
+                        val dataColors = remember(isDark) { settingsBadgeColors("Sky", isDark) }
+                        ExpressiveNavigationItem(
+                            title = "Data & Portability",
+                            subtitle = "${uiState.databaseStats.contactsCount} ${uiState.terminology.pluralTitle.lowercase()}, export bundles & backups",
+                            icon = HelloIcons.Database,
+                            colors = dataColors,
+                            onClick = onNavigateToData,
+                            shape = shapeFor(0, 2)
+                        )
+
+                        val aboutColors = remember(isDark) { settingsBadgeColors("Soft Gray", isDark) }
+                        ExpressiveNavigationItem(
+                            title = "About Hello",
+                            subtitle = "On-device only, private by design",
+                            icon = HelloIcons.Info,
+                            colors = aboutColors,
+                            onClick = onNavigateToAbout,
+                            shape = shapeFor(1, 2)
+                        )
+                    }
                 }
             }
         }
@@ -221,9 +234,9 @@ fun SettingsScreen(
             var inputName by remember(uiState.userName) { mutableStateOf(uiState.userName) }
             val isSaveEnabled = inputName.trim().isNotEmpty()
 
-            AlertDialog(
+            com.example.hello.ui.components.HelloAlertDialog(
                 onDismissRequest = { onEvent(SettingsUiEvent.OnDismissEditNameDialog) },
-                title = { Text(text = "Edit Your Name") },
+                title = "Edit Your Name",
                 text = {
                     OutlinedTextField(
                         value = inputName,
@@ -243,14 +256,16 @@ fun SettingsScreen(
                 confirmButton = {
                     TextButton(
                         onClick = { onEvent(SettingsUiEvent.OnSaveUserName(inputName.trim())) },
-                        enabled = isSaveEnabled
+                        enabled = isSaveEnabled,
+                        shape = RoundedCornerShape(16.dp)
                     ) {
                         Text("Save")
                     }
                 },
                 dismissButton = {
                     TextButton(
-                        onClick = { onEvent(SettingsUiEvent.OnDismissEditNameDialog) }
+                        onClick = { onEvent(SettingsUiEvent.OnDismissEditNameDialog) },
+                        shape = RoundedCornerShape(16.dp)
                     ) {
                         Text("Cancel")
                     }

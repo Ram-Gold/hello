@@ -24,7 +24,9 @@ class UndoActionStore {
 
     data class FollowUpUndoSnapshot(
         val followUps: List<FollowUp>,
-        val wasCompleted: Boolean
+        val wasCompleted: Boolean,
+        val createdCompletedIds: Set<String> = emptySet(),
+        val disabledBirthdayContactIds: Set<String> = emptySet()
     )
 
     private var lastArchiveOperations: List<Pair<String, Boolean>> = emptyList()
@@ -35,6 +37,14 @@ class UndoActionStore {
 
     fun recordArchiveBatch(operations: List<Pair<String, Boolean>>) {
         lastArchiveOperations = operations
+    }
+
+    fun clear() {
+        lastArchiveOperations = emptyList()
+        lastDeletedContacts = null
+        lastDeletedEncounters = emptyList()
+        lastDeletedTag = null
+        lastFollowUpMutation = null
     }
 
     fun consumeArchiveBatch(): List<Pair<String, Boolean>> {
@@ -81,9 +91,19 @@ class UndoActionStore {
         return snapshot
     }
 
-    fun recordFollowUpMutation(followUps: List<FollowUp>, wasCompleted: Boolean) {
+    fun recordFollowUpMutation(
+        followUps: List<FollowUp>,
+        wasCompleted: Boolean,
+        createdCompletedIds: Set<String> = emptySet(),
+        disabledBirthdayContactIds: Set<String> = emptySet()
+    ) {
         if (followUps.isNotEmpty()) {
-            lastFollowUpMutation = FollowUpUndoSnapshot(followUps, wasCompleted)
+            lastFollowUpMutation = FollowUpUndoSnapshot(
+                followUps = followUps,
+                wasCompleted = wasCompleted,
+                createdCompletedIds = createdCompletedIds,
+                disabledBirthdayContactIds = disabledBirthdayContactIds
+            )
         }
     }
 

@@ -11,6 +11,7 @@ import com.example.hello.data.repository.ContactRepository
 import com.example.hello.platform.avatar.AvatarBitmapCache
 import com.example.hello.platform.location.LocationService
 import com.example.hello.platform.notification.FollowUpAlarmScheduler
+import kotlinx.coroutines.flow.first
 
 /**
  * Lean process-wide Application container holding lazy singletons so Activities and
@@ -30,7 +31,9 @@ class HelloApplication : Application() {
     val contactRepository: ContactRepository by lazy {
         ContactRepository(
             database = database,
-            alarmScheduler = alarmScheduler
+            alarmScheduler = alarmScheduler,
+            shouldSeedSampleData = { !userPreferencesRepository.userPreferencesFlow.first().hasSeededSampleData },
+            onSampleDataSeeded = { userPreferencesRepository.setHasSeededSampleData(true) }
         )
     }
 

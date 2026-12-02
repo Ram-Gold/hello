@@ -5,6 +5,7 @@ import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
@@ -19,13 +20,20 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -33,8 +41,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -47,7 +59,13 @@ import com.example.hello.data.preferences.helloDataStore
 import com.example.hello.data.repository.ContactRepository
 import com.example.hello.platform.location.LocationService
 import com.example.hello.platform.notification.FollowUpAlarmScheduler
+import com.example.hello.ui.components.HelloToastHost
+import com.example.hello.ui.components.HelloToastMotionDefaults
 import com.example.hello.ui.components.LocalReducedMotion
+import com.example.hello.ui.components.TOAST_DURATION_INFORMATIONAL_MS
+import com.example.hello.ui.components.TOAST_DURATION_UNDO_FOLLOWUP_MS
+import com.example.hello.ui.components.ToastSemanticType
+import com.example.hello.ui.components.showHelloToast
 import com.example.hello.ui.haptics.LocalHelloHaptics
 import com.example.hello.ui.haptics.SemanticHapticType
 import com.example.hello.ui.haptics.rememberHelloHaptics
@@ -86,6 +104,7 @@ class QuickCaptureActivity : ComponentActivity() {
     }
 
     private lateinit var viewModel: QuickActionViewModel
+    private var reopenSignal by mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -128,75 +147,67 @@ class QuickCaptureActivity : ComponentActivity() {
             val themeStyle = userPreferences?.themeStyle ?: ThemeStyle.MONOCHROME
             val isReducedMotion = userPreferences?.reduceAnimations == true
 
-            val helloHaptics = rememberHelloHaptics()
+            val helloHaptics = rememberHelloHaptics(isEnabled = userPreferences?.hapticsEnabled ?: true)
+            LaunchedEffect(userPreferences?.notificationHour, userPreferences?.notificationMinute) {
+                val prefs = userPreferences ?: return@LaunchedEffect
+                app?.contactRepository?.setDefaultNotificationTime(prefs.notificationHour, prefs.notificationMinute)
+            }
             val density = LocalDensity.current
             val configuration = LocalConfiguration.current
             val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
             val screenHeightPx = resources.displayMetrics.heightPixels
-            val navBarBottomPx = WindowInsets.navigationBars.getBottom(density)
+            val navBarInsets = WindowInsets.navigationBars
+            val initialNavBarBottomPx = navBarInsets.getBottom(density)
             val imeTargetInsets = WindowInsets.imeAnimationTarget
             val imeInsets = WindowInsets.ime
             val thresholdPx = with(density) { WidgetImePlacement.SETTLED_CORRECTION_THRESHOLD_DP.dp.roundToPx() }
+            val controllerScope = rememberCoroutineScope()
 
             val savedPrefImeHeightPx = if (isLandscape) {
                 userPreferences?.widgetImeHeightLandscapePx ?: 0
             } else {
                 userPreferences?.widgetImeHeightPortraitPx ?: 0
             }
-            val initialSeedImePx = if (savedPrefImeHeightPx > 0) savedPrefImeHeightPx else getCachedImePx(isLandscape)
 
-            var restingBottomPaddingPx by remember(isLandscape) {
-                mutableIntStateOf(
-                    WidgetImePlacement.resolveInitialBottomPaddingPx(
-                        savedImeHeightPx = initialSeedImePx,
-                        screenHeightPx = screenHeightPx,
-                        navBarBottomPx = navBarBottomPx
-                    )
+            val imeController = remember(isLandscape, screenHeightPx, thresholdPx) {
+                WidgetImePlacementController(
+                    scope = controllerScope,
+                    screenHeightPx = screenHeightPx,
+                    initialNavBarBottomPx = initialNavBarBottomPx,
+                    thresholdPx = thresholdPx,
+                    initialCachedImePx = if (savedPrefImeHeightPx > 0) savedPrefImeHeightPx else getCachedImePx(isLandscape),
+                    onCacheImePx = { heightPx -> setCachedImePx(isLandscape, heightPx) },
+                    onPersistImePx = { heightPx ->
+                        preferencesRepository.setWidgetImeHeightPx(isLandscape = isLandscape, heightPx = heightPx)
+                    },
+                    onDismiss = { finishWithoutExitFlash() }
                 )
             }
+            val restingBottomPaddingPx by imeController.restingBottomPaddingPx.collectAsStateWithLifecycle()
 
-            // Warm in-process cache when DataStore emits (never jumps layout mid-rise)
-            LaunchedEffect(savedPrefImeHeightPx, isLandscape) {
-                if (savedPrefImeHeightPx > 0) {
-                    setCachedImePx(isLandscape, savedPrefImeHeightPx)
-                }
+            DisposableEffect(imeController) {
+                onDispose { imeController.dispose() }
             }
 
-            // Observe WindowInsets.imeAnimationTarget off the composition phase (zero per-frame relayout):
-            // 1. Locks immediately to the keyboard's final resting height on frame 0 of the IME open
-            //    (never behind the keyboard, never chasing intermediate animation frames).
-            // 2. Dismisses immediately when the keyboard closes after having opened (no exceptions).
-            LaunchedEffect(isLandscape, navBarBottomPx) {
-                var hasSeenImeVisible = false
+            // Hydrate in-process cache & pre-positioned height when DataStore emits
+            LaunchedEffect(savedPrefImeHeightPx, imeController) {
+                imeController.onSavedPreferenceHeight(savedPrefImeHeightPx)
+            }
+
+            // Observe WindowInsets.imeAnimationTarget off the composition phase (zero per-frame relayout)
+            LaunchedEffect(imeController) {
                 val useAnimationTarget = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
                 snapshotFlow {
-                    if (useAnimationTarget) {
+                    val imeBottom = if (useAnimationTarget) {
                         imeTargetInsets.getBottom(density)
                     } else {
                         imeInsets.getBottom(density)
                     }
+                    imeBottom to navBarInsets.getBottom(density)
                 }
                     .distinctUntilChanged()
-                    .collect { targetBottom ->
-                        if (targetBottom > navBarBottomPx) {
-                            hasSeenImeVisible = true
-                            val nextBottom = WidgetImePlacement.resolveTargetBottomPaddingPx(
-                                currentBottomPx = restingBottomPaddingPx,
-                                imeAnimationTargetBottomPx = targetBottom,
-                                navBarBottomPx = navBarBottomPx
-                            )
-                            if (nextBottom > restingBottomPaddingPx ||
-                                WidgetImePlacement.shouldApplySettledCorrection(restingBottomPaddingPx, nextBottom, thresholdPx)
-                            ) {
-                                restingBottomPaddingPx = nextBottom
-                            }
-                            if (WidgetImePlacement.shouldApplySettledCorrection(getCachedImePx(isLandscape), nextBottom, thresholdPx)) {
-                                setCachedImePx(isLandscape, nextBottom)
-                                preferencesRepository.setWidgetImeHeightPx(isLandscape = isLandscape, heightPx = nextBottom)
-                            }
-                        } else if (WidgetImePlacement.shouldDismissOnImeChange(hasSeenImeVisible, isImeVisibleNow = false)) {
-                            finishWithoutExitFlash()
-                        }
+                    .collect { (imeBottom, navBarBottom) ->
+                        imeController.onInsetsChanged(imeBottomPx = imeBottom, navBarBottomPx = navBarBottom)
                     }
             }
 
@@ -206,29 +217,45 @@ class QuickCaptureActivity : ComponentActivity() {
                     LocalReducedMotion provides isReducedMotion
                 ) {
                     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+                    val keyboardController = LocalSoftwareKeyboardController.current
+                    val inlineToastHostState = remember { SnackbarHostState() }
+                    val inlineToastJob = remember { arrayOfNulls<Job>(1) }
+                    val confirmationToastHostState = remember { SnackbarHostState() }
+                    var confirmationMessage by remember { mutableStateOf<String?>(null) }
+                    val isShowingSaveConfirmation = confirmationMessage != null
+
                     var innerStepBackProgress by remember { mutableFloatStateOf(0f) }
                     var sheetDismissProgress by remember { mutableFloatStateOf(0f) }
 
-                    val hasOpenSubOverlay = uiState.isCustomizeQuickAddOpen ||
-                        uiState.isPlusPopoverOpen ||
-                        uiState.activeDetailTray != null
+                    val hasOpenSubOverlay = uiState.hasOpenSubOverlay
+
+                    // Re-tapping QuickAddWidget during the post-save Toast Pill phase cancels exit and reopens cleanly
+                    LaunchedEffect(reopenSignal) {
+                        if (reopenSignal > 0) {
+                            confirmationMessage = null
+                            confirmationToastHostState.currentSnackbarData?.dismiss()
+                            imeController.setAutoDismissEnabled(true)
+                        }
+                    }
+
+                    BackHandler(enabled = isShowingSaveConfirmation) {
+                        confirmationMessage = null
+                        confirmationToastHostState.currentSnackbarData?.dismiss()
+                        finishWithoutExitFlash()
+                    }
 
                     ScrubbablePredictiveBackHandler(
-                        enabled = hasOpenSubOverlay,
+                        enabled = !isShowingSaveConfirmation && hasOpenSubOverlay,
                         isReducedMotion = isReducedMotion,
                         onProgressChanged = { innerStepBackProgress = it },
                         finishOnCommit = false,
                         onCommit = {
-                            when {
-                                uiState.isCustomizeQuickAddOpen -> viewModel.onEvent(QuickActionUiEvent.OnToggleCustomizeQuickAdd(false))
-                                uiState.isPlusPopoverOpen -> viewModel.onEvent(QuickActionUiEvent.OnTogglePlusPopover(false))
-                                uiState.activeDetailTray != null -> viewModel.onEvent(QuickActionUiEvent.OnToggleDetailTray(null))
-                            }
+                            viewModel.onEvent(QuickActionUiEvent.OnDismissTopOverlay)
                         }
                     )
 
                     ScrubbablePredictiveBackHandler(
-                        enabled = !hasOpenSubOverlay,
+                        enabled = !isShowingSaveConfirmation && !hasOpenSubOverlay,
                         isReducedMotion = isReducedMotion,
                         onProgressChanged = { sheetDismissProgress = it },
                         finishOnCommit = true,
@@ -238,69 +265,155 @@ class QuickCaptureActivity : ComponentActivity() {
                         }
                     )
 
-                    // If save completes and flow closes, trigger completion haptic before finishing
-                    LaunchedEffect(uiState.isOpen) {
-                        if (!uiState.isOpen) {
-                            if (uiState.userMessage != null) {
-                                helloHaptics.perform(SemanticHapticType.SUCCESS_CONFIRMATION)
+                    // Inline validation & GPS notices while Capture Flow composer is open
+                    // Launched on controllerScope so consuming userMessage does not cancel the active toast
+                    LaunchedEffect(uiState.isOpen, uiState.userMessage) {
+                        val msg = uiState.userMessage
+                        if (uiState.isOpen && !msg.isNullOrBlank()) {
+                            viewModel.onEvent(QuickActionUiEvent.OnDismissUserMessage)
+                            inlineToastJob[0]?.cancel()
+                            inlineToastJob[0] = controllerScope.launch {
+                                inlineToastHostState.showHelloToast(
+                                    message = msg,
+                                    durationMs = TOAST_DURATION_INFORMATIONAL_MS
+                                )
                             }
+                        }
+                    }
+
+                    // Handle close transition: play bottom Toast Pill on save, or finish immediately on cancel
+                    LaunchedEffect(uiState.isOpen, uiState.userMessage) {
+                        when (val outcome = WidgetImePlacement.resolveCloseOutcome(uiState.isOpen, uiState.userMessage)) {
+                            is WidgetImePlacement.CloseOutcome.ShowConfirmation -> {
+                                viewModel.onEvent(QuickActionUiEvent.OnDismissUserMessage)
+                                inlineToastJob[0]?.cancel()
+                                inlineToastHostState.currentSnackbarData?.dismiss()
+                                imeController.setAutoDismissEnabled(false)
+                                keyboardController?.hide()
+                                helloHaptics.perform(SemanticHapticType.SUCCESS_CONFIRMATION)
+                                confirmationMessage = outcome.message
+                            }
+                            WidgetImePlacement.CloseOutcome.FinishImmediately -> {
+                                if (confirmationMessage == null) {
+                                    finishWithoutExitFlash()
+                                }
+                            }
+                            null -> Unit
+                        }
+                    }
+
+                    // Show unified post-save Toast Pill (Hello Mark Motion + Undo + 5s countdown), then finish
+                    LaunchedEffect(confirmationMessage) {
+                        val message = confirmationMessage ?: return@LaunchedEffect
+                        val canUndo = uiState.lastUndoRecord != null
+                        val result = confirmationToastHostState.showHelloToast(
+                            message = message,
+                            actionLabel = if (canUndo) "Undo" else null,
+                            durationMs = WidgetImePlacement.SAVE_CONFIRMATION_TOAST_DURATION_MS
+                        )
+                        if (result == SnackbarResult.ActionPerformed) {
+                            helloHaptics.perform(SemanticHapticType.MODE_TOGGLE)
+                            val undoneMessage = viewModel.undoLastCapture()
+                            if (undoneMessage != null) {
+                                confirmationToastHostState.showHelloToast(
+                                    message = undoneMessage,
+                                    durationMs = TOAST_DURATION_UNDO_FOLLOWUP_MS,
+                                    semanticType = ToastSemanticType.SUCCESS
+                                )
+                            }
+                        }
+                        val exitDelayMs = if (isReducedMotion) {
+                            HelloToastMotionDefaults.REDUCED_MOTION_FADE_MS.toLong()
+                        } else {
+                            HelloToastMotionDefaults.EXIT_DURATION_MS.toLong()
+                        }
+                        delay(exitDelayMs)
+                        if (confirmationMessage == message) {
                             finishWithoutExitFlash()
                         }
                     }
 
-                // In-App Location Explainer Dialog & Runtime Permission Launcher if triggered
-                ForegroundLocationPermissionHandler(
-                    showExplainer = uiState.showLocationExplainer,
-                    onPermissionResult = { granted ->
-                        viewModel.onEvent(QuickActionUiEvent.OnLocationPermissionResult(granted = granted))
-                    },
-                    onDismissExplainer = {
-                        viewModel.onEvent(QuickActionUiEvent.OnDismissLocationExplainer)
-                    }
-                )
-
-                Box(modifier = Modifier.fillMaxSize()) {
-                    // Translucent scrim backdrop
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(Color.Black.copy(alpha = resolveSheetScrimAlpha(sheetDismissProgress, maxAlpha = 0.36f)))
-                            .clickable(
-                                indication = null,
-                                interactionSource = remember { MutableInteractionSource() }
-                            ) {
-                                when {
-                                    uiState.isCustomizeQuickAddOpen -> viewModel.onEvent(QuickActionUiEvent.OnToggleCustomizeQuickAdd(false))
-                                    uiState.isPlusPopoverOpen -> viewModel.onEvent(QuickActionUiEvent.OnTogglePlusPopover(false))
-                                    uiState.activeDetailTray != null -> viewModel.onEvent(QuickActionUiEvent.OnToggleDetailTray(null))
-                                    else -> finishWithoutExitFlash()
-                                }
-                            }
+                    // In-App Location Explainer Dialog & Runtime Permission Launcher if triggered
+                    ForegroundLocationPermissionHandler(
+                        showExplainer = uiState.showLocationExplainer,
+                        onPermissionResult = { granted ->
+                            viewModel.onEvent(QuickActionUiEvent.OnLocationPermissionResult(granted = granted))
+                        },
+                        onDismissExplainer = {
+                            viewModel.onEvent(QuickActionUiEvent.OnDismissLocationExplainer)
+                        }
                     )
 
-                    // Single floating Quick Capture card pre-positioned at learned IME height (ADR-0040)
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .predictiveSheetDismiss { sheetDismissProgress }
-                            .padding(bottom = with(density) { restingBottomPaddingPx.toDp() })
-                    ) {
-                        QuickCaptureComposerCard(
-                            uiState = uiState,
-                            onEvent = { event ->
-                                when (event) {
-                                    is QuickActionUiEvent.OnDismiss -> {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        // Translucent scrim backdrop (transparent during post-save Toast Pill; tap exits immediately)
+                        val scrimAlpha = if (isShowingSaveConfirmation) {
+                            0f
+                        } else {
+                            resolveSheetScrimAlpha(sheetDismissProgress, maxAlpha = 0.36f)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color.Black.copy(alpha = scrimAlpha))
+                                .clickable(
+                                    indication = null,
+                                    interactionSource = remember { MutableInteractionSource() }
+                                ) {
+                                    if (isShowingSaveConfirmation) {
+                                        confirmationMessage = null
+                                        confirmationToastHostState.currentSnackbarData?.dismiss()
+                                        finishWithoutExitFlash()
+                                    } else if (uiState.hasOpenSubOverlay) {
+                                        viewModel.onEvent(QuickActionUiEvent.OnDismissTopOverlay)
+                                    } else {
                                         finishWithoutExitFlash()
                                     }
-                                    else -> {
-                                        viewModel.onEvent(event)
-                                    }
                                 }
+                        )
+
+                        // Single floating Quick Capture card pre-positioned at learned IME height (ADR-0040)
+                        if (!isShowingSaveConfirmation && uiState.isOpen) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    .predictiveSheetDismiss { sheetDismissProgress }
+                                    .padding(bottom = with(density) { restingBottomPaddingPx.toDp() })
+                            ) {
+                                QuickCaptureComposerCard(
+                                    uiState = uiState,
+                                    onEvent = { event ->
+                                        when (event) {
+                                            is QuickActionUiEvent.OnDismiss -> {
+                                                finishWithoutExitFlash()
+                                            }
+                                            else -> {
+                                                viewModel.onEvent(event)
+                                            }
+                                        }
+                                    }
+                                )
                             }
+                        }
+
+                        // Inline validation & GPS notices anchored below status bar while composer is open
+                        HelloToastHost(
+                            hostState = inlineToastHostState,
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .statusBarsPadding()
+                                .padding(top = 12.dp)
+                        )
+
+                        // Post-save Toast Pill with Hello Mark Motion anchored above navigation bar
+                        HelloToastHost(
+                            hostState = confirmationToastHostState,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .navigationBarsPadding()
+                                .padding(bottom = 16.dp)
                         )
                     }
-                }
                 }
             }
         }
@@ -309,8 +422,8 @@ class QuickCaptureActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        reopenSignal++
         if (::viewModel.isInitialized) {
-            viewModel.onEvent(QuickActionUiEvent.OnDismiss)
             viewModel.onEvent(QuickActionUiEvent.OnSelectAddContact)
         }
     }

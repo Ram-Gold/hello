@@ -37,8 +37,12 @@ A named physical venue or location where Encounters take place.
 _Avoid_: Venue, Location, Spot
 
 **FollowUp**:
-An actionable stay-in-touch reminder tied to one or more Contacts, with a scheduled due time and completion state; presented to users in the interface as a "Reminder".
+An actionable stay-in-touch reminder tied to one or more **Contact**s, with a scheduled due time and completion state (either one-time or a recurring yearly **Birthday Reminder**); presented to users in the interface as a "Reminder".
 _Avoid_: Task, To-do, Ping
+
+**Birthday Reminder**:
+A recurring annual **FollowUp** automatically linked to a **Contact**'s birthday, revealed within 30 days on the Living Timeline and **Contact Profile Screen** and within 14 days on the Home Upcoming feed. Marking it done records a completed reminder on the timeline and advances it to next year; if left unactioned, it auto-expires the day after the birthday without becoming overdue.
+_Avoid_: Birthday Milestone, Birthday Alert, Birthday Task
 
 **Serendipity Prompt**:
 A quiet, in-app-only weighted-random reconnect suggestion surfaced in the Home carousel (`"Say hi"` badge, capped at 2 cards per day, zero OS push notifications) drawn deterministically each day from active Contacts not met in 14+ days (higher weight for longer gaps, clamped at 365 days). Tapping `"Skip"` rolls the next eligible Contact for today, and tapping `"View"` opens the Contact Profile Screen without auto-logging synthetic encounters.
@@ -69,7 +73,7 @@ _Avoid_: Field, Form Item, Input Widget
 ## Presentation & Navigation
 
 **Floating Bottom Dock**:
-The floating bottom navigation bar that houses the three primary navigation tabs (Home Tab, Relationship Tab, and Timeline Tab) alongside the companion Quick-Add Floating Action Button on root destinations, and morphs in place into the split Profile Action Bar (Profile Reminder Pill + Profile Encounter Pill) when navigating to the Contact Profile Screen. Icons are permanently visible across all tabs (outlined when inactive, filled when active), while the active tab's text label expands beside its filled icon inside a constant-width selection pill.
+The floating bottom navigation bar that houses the three primary navigation tabs (Home Tab, **Relationship Tab**, and **Timeline Tab**) alongside the companion Material 3 rounded-square Quick-Add Floating Action Button on root destinations (which morphs into a circle when the Speed Dial opens), and morphs in place into the split Profile Action Bar (**Profile Reminder Pill** + **Profile Encounter Pill**) when navigating to the **Contact Profile Screen**. Users switch root destinations by tapping a tab or dragging horizontally across the dock to scrub continuously across tabs with velocity-preserving spring handoff; icons are permanently visible across all tabs (outlined when inactive, filled when active), while the active tab's text label expands beside its filled icon inside a concentrically inset, optically-sized selection pill.
 _Avoid_: Navbar, Bottom bar, Tab bar
 
 **Profile Encounter Pill**:
@@ -81,7 +85,7 @@ The left-anchored bottom-docked companion action button (`Remind`) on the Contac
 _Avoid_: Inline reminder form, Top-bar bell button, Ping button, Navigation button
 
 **Toast Pill**:
-A crisp, floating tactile notification card (`RoundedCornerShape(8.dp)` with 1dp border) rendered as an inverted high-contrast surface (`#121212` in light mode, `#FFFFFF` in dark mode) to deliver lightweight, transient user feedback (such as confirmations, destructive alerts, and undo prompts). It pairs semantic leading icons (Archive, Delete, Star, CheckCircle, Info, and the animated Hello Mark Motion icon for Contact, Encounter, and Reminder saves) and a bottom countdown line with concise message copy and a right-anchored action button (such as Undo), positioned with dynamic adaptive clearance above the Floating Bottom Dock on docked root tabs (`dockHeight + 16.dp`) and above system navigation bars on undocked sub-screens (`navigationBars + 16.dp`).
+A crisp, floating tactile capsule notification (`CircleShape` with a subtle 1dp border) rendered as an inverted high-contrast surface (`inverseSurface` / `inverseOnSurface`) to deliver lightweight, transient user feedback (such as confirmations, destructive alerts, and undo prompts). It pairs semantic leading icons (Archive, Delete, Star, CheckCircle, Info, and the animated **Hello Mark Motion** icon for **Contact**, **Encounter**, and Reminder saves) and a bottom countdown line with concise message copy and a right-anchored action button (such as Undo), positioned above the **Floating Bottom Dock** on docked root tabs (`dockHeight + 16.dp`), above system navigation bars on undocked sub-screens and post-save widget **Capture Flow** confirmations (`navigationBars + 16.dp`), and below the status bar for inline validation or GPS notices while the widget **Capture Flow** is open.
 _Avoid_: Toast, Snackbar, Banner, Flash message, Notification bar
 
 **Undo Action**:
@@ -97,12 +101,16 @@ The interactive temporal navigation header at the top of the Timeline Tab pairin
 _Avoid_: Agenda bar, Date navbar, Week picker, Filter bar
 
 **Timeline Node**:
-A chronological waypoint along the Living Timeline representing an Encounter, Birthday Milestone, or scheduled touchpoint. Past and milestone nodes feature a 12dp hollow circular dot (2dp border, contrasting surface fill) vertically centered alongside the card, connected by a 2dp high-contrast spine with atmospheric alpha gradient fades at entry and exit horizons.
+A chronological waypoint along the Living Timeline representing an **Encounter**, **FollowUp** (including **Birthday Reminder**), or scheduled touchpoint. Past and milestone nodes feature a 12dp hollow circular dot (2dp border, contrasting surface fill) vertically centered alongside the card, connected by a 2dp high-contrast spine with atmospheric alpha gradient fades at entry and exit horizons.
 _Avoid_: Event Marker, Dot, Checkpoint
 
 **Ambient Depth Scrim**:
 A subtle 12dp vertical gradient (background color fading to transparent) positioned beneath fixed or sticky headers (such as ContactGroupHeader and TimelineHeader) to allow scrolling list content to tuck smoothly underneath without harsh visual cutoff.
 _Avoid_: Drop shadow, Box shadow, Divider bar
+
+**Ambient Header Wash**:
+A soft, full-bleed atmospheric gradient anchored along the top edge of the **Home Tab** that shifts across three local-clock phases on app launch—warm orange by day, blended peach-indigo at dusk, and cool twilight blue at night—dissolving smoothly into the neutral screen canvas without tinting scrolling cards or breaking cross-tab monochrome consistency.
+_Avoid_: Hero banner, Background wallpaper, Pastel theme, Gradient card, Sunrise Wash
 
 **Relationship Tab**:
 The primary navigation tab within the Floating Bottom Dock that opens the contacts surface, dynamically labeled and styled according to the active Relationship Terminology (People, Friends, Connections, or Contacts).
@@ -133,7 +141,7 @@ The dedicated full-screen customization workspace launched from Edit Contact whe
 _Avoid_: Avatar Studio, Character Creator, Notionist Maker, Avatar Editor Modal
 
 **Upcoming Alert Card**:
-The uniform Material 3 Expressive card surface representing time-sensitive relationship prompts (FollowUp, BirthdayAlert, or Serendipity Prompt) in the Upcoming feed, featuring a 40dp tonal icon badge, strict 1-line text truncation, and bottom-aligned action buttons ("Skip" / "View" for Serendipity Prompts).
+The uniform Material 3 Expressive card surface representing time-sensitive relationship prompts (**FollowUp**, including **Birthday Reminder**, or **Serendipity Prompt**) in the Upcoming feed, featuring a 40dp tonal icon badge, strict 1-line text truncation, and bottom-aligned action buttons ("Skip" / "View" for Serendipity Prompts).
 _Avoid_: Reminder Card, Ping Tile, Event Box, Alert Banner
 
 **Birthday Celebration Card**:
@@ -145,11 +153,11 @@ The contextual interaction phase entered via long-press on a Contact Card within
 _Avoid_: Edit Mode, Multi-select checkbox mode, Batch screen
 
 **Timeline Selection Mode**:
-The contextual interaction phase entered via long-press on an Encounter or FollowUp card within any Living Timeline surface (the global Timeline Tab and the Contact Profile Screen), enabling multi-item deletion with confirmation and Select All. During this mode, selected cards render with theme-aware error container red tinting and an avatar selection checkmark overlay, a floating vertical action tray docks on the right edge with Delete and Kebab (Select All), and the top header transforms into a selection bar with cancel affordance. Birthday milestone nodes remain non-selectable, and deleting encounters dynamically recalculates affected contacts' meet count and recency states.
+The contextual interaction phase entered via long-press on an **Encounter** or **FollowUp** card within any Living Timeline surface (the global **Timeline Tab** and the **Contact Profile Screen**), enabling multi-item deletion with confirmation and Select All. During this mode, selected cards render with theme-aware error container red tinting and an avatar selection checkmark overlay, a floating vertical action tray docks on the right edge with Delete and Kebab (Select All), and the top header transforms into a selection bar with cancel affordance. Deleting encounters dynamically recalculates affected contacts' meet count and recency states.
 _Avoid_: Timeline edit mode, Event delete mode, History multi-select
 
 **Contact Profile Screen**:
-The dedicated Material 3 Expressive view displaying a Contact's relationship properties, tags, notes, and the Living Timeline (with a standalone upcoming Birthday card above the timeline when the Contact's birthday falls within 1 calendar month, followed by past encounters), intentionally stripped of manual cadence status cards and dialer/messaging quick actions to emphasize organic relationship context.
+The dedicated Material 3 Expressive view displaying a **Contact**'s relationship properties, tags, notes, and the Living Timeline (with upcoming **FollowUp**s including any **Birthday Reminder** within 30 days above the Today divider, followed by past encounters and completed reminders), intentionally stripped of manual cadence status cards and dialer/messaging quick actions to emphasize organic relationship context.
 _Avoid_: User Profile, Person Detail, Contact Detail Screen, Address Book Entry
 
 **Semantic Tactile Feedback**:
@@ -161,5 +169,17 @@ The choreographed two-phase exit animation system driving physical spatial tucks
 _Avoid_: Sudden vanish, Instant card delete, Jump-cut removal
 
 **Hello Mark Motion**:
-The signature handwriting animation system for the Hello name-tag mark and wordmark, evoking jotting someone's name down across three moments: cold app launch, welcome brand presentation (Onboarding and About Hello), and save confirmation inside Toast Pill.
+The signature handwriting animation system for the Hello name-tag mark and wordmark, evoking jotting someone's name down across three moments: app launch, welcome brand presentation (Onboarding and About Hello), and save confirmation inside Toast Pill.
 _Avoid_: Splash spinner, Brand loader, Decorative logo bounce, Note-saved badge
+
+**Backup Snapshot**:
+A complete, self-contained JSON export of all on-device Hello data (Contacts, Encounters, FollowUps, Tags, and metadata) suitable for full-fidelity **Restore Backup** operations without data loss.
+_Avoid_: Export stub, Partial backup, Cloud sync file, Settings dump
+
+**Restore Backup**:
+An on-device import action that reads a **Backup Snapshot** and applies it to the local database either in **Merge** mode (upserting records by ID while preserving existing items) or **Replace All** mode (clearing existing data before restoring, behind a destructive confirmation).
+_Avoid_: Cloud restore, Sync pull, Overwrite import
+
+**Clear Sample Data**:
+A non-destructive cleanup action that removes only the pre-seeded sample Contacts and their associated records while preserving user-created data and preventing automatic sample re-seeding.
+_Avoid_: Factory reset, Wipe database, Delete all data

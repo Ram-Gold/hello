@@ -33,16 +33,12 @@ data object SettingsRoute {
     const val ROUTE_NAME = "settings"
 }
 
-data object SettingsTerminologyRoute {
-    const val ROUTE_NAME = "settings/terminology"
-}
-
 data object SettingsFlowsRoute {
     const val ROUTE_NAME = "settings/flows"
 }
 
 data object SettingsTagsRoute {
-    const val ROUTE_NAME = "settings/tags"
+    const val ROUTE_NAME = "settings/directory"
 }
 
 data object SettingsDataRoute {
@@ -54,7 +50,7 @@ data object SettingsAppearanceRoute {
 }
 
 data object SettingsPreferencesRoute {
-    const val ROUTE_NAME = "settings/preferences"
+    const val ROUTE_NAME = "settings/notifications"
 }
 
 data object SettingsAboutRoute {
@@ -112,6 +108,62 @@ fun mainRootRouteIndex(route: String?): Int? = when (route) {
     PeopleRoute.ROUTE_NAME -> 1
     TimelineRoute.ROUTE_NAME -> 2
     else -> null
+}
+
+/**
+ * Returns true if [route] represents the Settings hub or any nested Settings sub-screen.
+ */
+fun isSettingsRoute(route: String?): Boolean {
+    if (route == null) return false
+    return route == SettingsRoute.ROUTE_NAME || route.startsWith("${SettingsRoute.ROUTE_NAME}/")
+}
+
+/**
+ * GPU-layer transform applied to `WarmRootTabsHost` while a deeper route animates above it.
+ */
+data class WarmRootDepthTransform(
+    val translationX: Float,
+    val scale: Float,
+    val alpha: Float
+)
+
+/**
+ * Computes the `WarmRootTabsHost` recede transform for [depth] in `0f..1f`.
+ * For Home <-> Settings transitions, keeps full `1f` scale (avoiding a horizontal gradient seam at
+ * the top edge) and front-loads alpha fade across the first ~70% of the slide so Home's Ambient
+ * Header Wash dissolves cleanly before Settings settles and returns 1:1 on Predictive Back.
+ */
+fun calculateWarmRootDepthTransform(
+    depth: Float,
+    widthPx: Float,
+    isSettingsTransition: Boolean
+): WarmRootDepthTransform {
+    val clampedDepth = depth.coerceIn(0f, 1f)
+    if (clampedDepth >= 0.999f) {
+        return WarmRootDepthTransform(
+            translationX = -widthPx * 2f,
+            scale = 1f,
+            alpha = 0f
+        )
+    }
+    return if (isSettingsTransition) {
+        WarmRootDepthTransform(
+            translationX = -clampedDepth * (widthPx / 3f),
+            scale = 1f,
+            alpha = (1f - clampedDepth * 1.4f).coerceIn(0f, 1f)
+        )
+    } else {
+        val smoothAlpha = if (clampedDepth <= 0.85f) {
+            1f
+        } else {
+            ((1f - clampedDepth) / 0.15f).coerceIn(0f, 1f)
+        }
+        WarmRootDepthTransform(
+            translationX = -clampedDepth * (widthPx / 3f),
+            scale = 1f - (0.08f * clampedDepth),
+            alpha = smoothAlpha
+        )
+    }
 }
 
 /**

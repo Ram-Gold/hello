@@ -3,6 +3,7 @@ package com.example.hello.ui
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.res.Configuration
+import android.os.Build
 import androidx.compose.animation.AnimatedContentScope
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
@@ -18,10 +19,14 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material3.DrawerState
 import androidx.compose.material3.DrawerValue
@@ -37,6 +42,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -73,6 +79,9 @@ import com.example.hello.ui.components.HelloToastHost
 import com.example.hello.ui.components.LocalReducedMotion
 import com.example.hello.ui.components.TOAST_DURATION_ACTIONABLE_MS
 import com.example.hello.ui.components.TOAST_DURATION_INFORMATIONAL_MS
+import com.example.hello.ui.components.TOAST_DURATION_SAVE_UNDO_MS
+import com.example.hello.ui.components.TOAST_DURATION_UNDO_FOLLOWUP_MS
+import com.example.hello.ui.components.ToastSemanticType
 import com.example.hello.ui.components.shouldPlayLaunchMarkAnimation
 import com.example.hello.ui.components.showHelloToast
 import kotlinx.coroutines.delay
@@ -122,6 +131,7 @@ import com.example.hello.ui.edit.PersonEditViewModel
 import com.example.hello.ui.home.HomeScreen
 import com.example.hello.ui.home.HomeUiEvent
 import com.example.hello.ui.home.HomeViewModel
+import com.example.hello.ui.home.components.DockMotionConfig
 import com.example.hello.ui.home.components.HomeFloatingBottomDock
 import com.example.hello.ui.navigation.ArchivedContactsRoute
 import com.example.hello.ui.navigation.AvatarPlaygroundRoute
@@ -142,7 +152,6 @@ import com.example.hello.ui.navigation.SettingsMotionConfig
 import com.example.hello.ui.navigation.SettingsPreferencesRoute
 import com.example.hello.ui.navigation.SettingsRoute
 import com.example.hello.ui.navigation.SettingsTagsRoute
-import com.example.hello.ui.navigation.SettingsTerminologyRoute
 import com.example.hello.ui.navigation.TimelineRoute
 import com.example.hello.ui.navigation.PredictiveBackPopHandoff
 import com.example.hello.ui.navigation.ScrubbablePredictiveBackHandler
@@ -150,6 +159,7 @@ import com.example.hello.ui.navigation.aospSharedAxisEnter
 import com.example.hello.ui.navigation.aospSharedAxisExit
 import com.example.hello.ui.navigation.aospSharedAxisPopEnter
 import com.example.hello.ui.navigation.aospSharedAxisPopExit
+import com.example.hello.ui.navigation.calculateWarmRootDepthTransform
 import com.example.hello.ui.navigation.enterTransition
 import com.example.hello.ui.navigation.exitTransition
 import com.example.hello.ui.navigation.floatingDockProfileMorphSpec
@@ -157,6 +167,7 @@ import com.example.hello.ui.navigation.floatingDockVisibilitySpec
 import com.example.hello.ui.navigation.interpolateTabProgressForPredictiveBack
 import com.example.hello.ui.navigation.isMainRootRoute
 import com.example.hello.ui.navigation.isPersonDetailRoute
+import com.example.hello.ui.navigation.isSettingsRoute
 import com.example.hello.ui.navigation.mainRootEnterTransition
 import com.example.hello.ui.navigation.mainRootExitTransition
 import com.example.hello.ui.navigation.navigateSafely
@@ -184,7 +195,6 @@ import com.example.hello.ui.settings.SettingsFlowsScreen
 import com.example.hello.ui.settings.SettingsPreferencesScreen
 import com.example.hello.ui.settings.SettingsScreen
 import com.example.hello.ui.settings.SettingsTagsScreen
-import com.example.hello.ui.settings.SettingsTerminologyScreen
 import com.example.hello.ui.settings.SettingsViewModel
 import com.example.hello.ui.theme.HelloTheme
 import com.example.hello.ui.theme.MotionTokens
@@ -192,11 +202,6 @@ import com.example.hello.ui.timeline.TimelineScreen
 import com.example.hello.ui.timeline.TimelineUiEvent
 import com.example.hello.ui.timeline.TimelineViewModel
 import kotlinx.coroutines.launch
-
-private object HelloLaunchSessionGate {
-    @Volatile
-    var hasPlayedColdLaunch: Boolean = false
-}
 
 @Composable
 fun MainAppShell(
@@ -206,6 +211,7 @@ fun MainAppShell(
     initialContactsViewModel: ContactsViewModel? = null,
     initialQuickActionViewModel: QuickActionViewModel? = null,
     initialContactId: String? = null,
+    onInitialContentReady: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -215,6 +221,20 @@ fun MainAppShell(
             ?: app?.userPreferencesRepository
             ?: DataStoreUserPreferencesRepository(context.helloDataStore)
     }
+
+    val userPreferences by resolvedPreferencesRepository.userPreferencesFlow.collectAsStateWithLifecycle(initialValue = null)
+
+    // ADR 0005 / ADR 0041: Zero-flicker cold start gating. Return early BEFORE instantiating
+    // Room/ViewModels on the main thread while DataStore emits and MainActivity warms Room on IO.
+    if (userPreferences == null) {
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+        )
+        return
+    }
+
     val repository = remember(contactRepository, app, context) {
         contactRepository
             ?: app?.contactRepository
@@ -297,16 +317,8 @@ fun MainAppShell(
         }
     }
 
-    val userPreferences by resolvedPreferencesRepository.userPreferencesFlow.collectAsStateWithLifecycle(initialValue = null)
-
-    // ADR 0005: Zero-flicker cold start gating (<50ms). Render solid warm surface while DataStore initial == null
-    if (userPreferences == null) {
-        Box(
-            modifier = modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
-        )
-        return
+    SideEffect {
+        onInitialContentReady()
     }
 
     val preferredTerminology = userPreferences?.preferredTerminology ?: RelationshipTerminology.DEFAULT
@@ -322,7 +334,9 @@ fun MainAppShell(
     val isReducedMotion = userPreferences?.reduceAnimations == true
 
     var rootTabBackProgress by remember { mutableFloatStateOf(0f) }
+    var dockDragProgress by remember { mutableStateOf<Float?>(null) }
     var deeperRouteBackProgress by remember { mutableFloatStateOf(0f) }
+    var isDeeperRouteBackCommitting by remember { mutableStateOf(false) }
     var selectionBackProgress by remember { mutableFloatStateOf(0f) }
     var isDetailSelectionMode by remember { mutableStateOf(false) }
     var detailSelectionBackProgress by remember { mutableFloatStateOf(0f) }
@@ -338,6 +352,9 @@ fun MainAppShell(
 
     LaunchedEffect(currentRoute) {
         rootTabBackProgress = 0f
+        if (!isMainRootRoute(currentRoute)) {
+            dockDragProgress = null
+        }
         selectionBackProgress = 0f
         if (!isPersonDetailRoute(currentRoute)) {
             isDetailSelectionMode = false
@@ -345,6 +362,13 @@ fun MainAppShell(
         }
         if (!popHandoff.hasActiveCommit()) {
             deeperRouteBackProgress = 0f
+            isDeeperRouteBackCommitting = false
+        }
+    }
+
+    LaunchedEffect(rootTabBackProgress) {
+        if (rootTabBackProgress > 0f) {
+            dockDragProgress = null
         }
     }
 
@@ -420,11 +444,13 @@ fun MainAppShell(
     var profileReminderOverlayPayload by remember { mutableStateOf<ProfileReminderOverlayPayload?>(null) }
 
     val effectiveSelectionBackProgress = maxOf(selectionBackProgress, detailSelectionBackProgress).coerceIn(0f, 1f)
+    val effectiveProfileMorphTarget = if (isDeeperRouteBackCommitting) 0f else targetProfileMorph
     val isProfileToRootBackScrub =
         isProfileDetailRoute &&
             !isDetailSelectionMode &&
             useRootBridgeForCurrentRoute &&
             deeperRouteBackProgress > 0f &&
+            !isDeeperRouteBackCommitting &&
             !isReducedMotion
     val activeDockScrub = if (isProfileDetailRoute && !isDetailSelectionMode) {
         0f
@@ -467,7 +493,7 @@ fun MainAppShell(
         isProfileDetailRoute,
         isDetailSelectionMode,
         deeperRouteBackProgress,
-        targetProfileMorph,
+        effectiveProfileMorphTarget,
         isReducedMotion
     ) {
         if (isProfileToRootBackScrub) {
@@ -476,18 +502,18 @@ fun MainAppShell(
                 resolveProfileMorphProgressWithPredictiveBack(
                     isPersonDetailRoute = true,
                     isDetailSelectionMode = isDetailSelectionMode,
-                    targetMorphProgress = targetProfileMorph,
+                    targetMorphProgress = effectiveProfileMorphTarget,
                     deeperBackProgress = deeperRouteBackProgress
                 )
             )
-        } else if (profileMorphAnimatable.value != targetProfileMorph || profileMorphAnimatable.targetValue != targetProfileMorph) {
-            isProfileMorphReversing = targetProfileMorph < profileMorphAnimatable.value
+        } else if (profileMorphAnimatable.value != effectiveProfileMorphTarget || profileMorphAnimatable.targetValue != effectiveProfileMorphTarget) {
+            isProfileMorphReversing = effectiveProfileMorphTarget < profileMorphAnimatable.value
             if (isReducedMotion || dockVisibilityAnimatable.value <= 0.01f) {
-                profileMorphAnimatable.snapTo(targetProfileMorph)
+                profileMorphAnimatable.snapTo(effectiveProfileMorphTarget)
             } else {
-                val remaining = kotlin.math.abs(targetProfileMorph - profileMorphAnimatable.value)
+                val remaining = kotlin.math.abs(effectiveProfileMorphTarget - profileMorphAnimatable.value)
                 profileMorphAnimatable.animateTo(
-                    targetValue = targetProfileMorph,
+                    targetValue = effectiveProfileMorphTarget,
                     animationSpec = floatingDockProfileMorphSpec(
                         isReducedMotion = false,
                         remainingFraction = remaining
@@ -558,7 +584,7 @@ fun MainAppShell(
         }
     }
 
-    val helloHaptics = rememberHelloHaptics()
+    val helloHaptics = rememberHelloHaptics(isEnabled = userPreferences?.hapticsEnabled ?: true)
 
     SnackbarFeedbackCollector(
         homeViewModel = homeViewModel,
@@ -580,15 +606,16 @@ fun MainAppShell(
     val restingToastBottomPadding = maxOf(navBarBottomPadding, restingDockHeight) + HelloToastDefaults.BOTTOM_MARGIN_DP
     val hiddenToastDeltaDp = (restingDockHeight - navBarBottomPadding).coerceAtLeast(0.dp)
 
+    var hasConsumedLaunchOverlay by rememberSaveable { mutableStateOf(false) }
     var showLaunchOverlay by remember {
         val shouldPlay = shouldPlayLaunchMarkAnimation(
-            hasPlayedInProcess = HelloLaunchSessionGate.hasPlayedColdLaunch,
+            hasPlayedForLaunch = hasConsumedLaunchOverlay,
             hasCompletedOnboarding = hasCompletedOnboarding,
             hasInitialDeepLink = !initialContactId.isNullOrBlank(),
-            isReducedMotion = isReducedMotion
+            usesNativeAnimatedSplash = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
         )
         if (shouldPlay) {
-            HelloLaunchSessionGate.hasPlayedColdLaunch = true
+            hasConsumedLaunchOverlay = true
         }
         mutableStateOf(shouldPlay)
     }
@@ -601,6 +628,7 @@ fun MainAppShell(
             Scaffold(
                 modifier = Modifier.fillMaxSize(),
                 containerColor = MaterialTheme.colorScheme.background,
+                contentWindowInsets = WindowInsets(0, 0, 0, 0),
                 snackbarHost = {
                     HelloToastHost(
                         hostState = snackbarHostState,
@@ -611,11 +639,16 @@ fun MainAppShell(
                             }
                     )
                 }
-            ) { innerPadding ->
+            ) { _ ->
+            // Omit top status-bar inset here so both WarmRootTabsHost (Home Ambient Header Wash, ADR-0042)
+            // and deeper NavHost routes (Settings, Profile, etc.) bleed edge-to-edge behind the status bar;
+            // each destination insets its own top bar/content below statusBars.
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(innerPadding)
+                    .windowInsetsPadding(
+                        WindowInsets.systemBars.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+                    )
             ) {
                 if (hasCompletedOnboarding || (currentRoute != null && currentRoute != OnboardingRoute.ROUTE_NAME)) {
                     WarmRootTabsHost(
@@ -629,6 +662,7 @@ fun MainAppShell(
                         terminologyState = terminologyState,
                         isReducedMotion = isReducedMotion,
                         rootTabBackProgress = rootTabBackProgress,
+                        dockDragProgress = dockDragProgress,
                         deeperRouteBackProgress = deeperRouteBackProgress,
                         selectionBackProgress = selectionBackProgress
                     )
@@ -647,6 +681,7 @@ fun MainAppShell(
                     deeperRouteBackProgress = deeperRouteBackProgress,
                     popHandoff = popHandoff,
                     onDeeperRouteBackProgress = { deeperRouteBackProgress = it },
+                    onDeeperRouteBackCommitStarted = { isDeeperRouteBackCommitting = true },
                     onDeeperRouteBackCommit = { entryId ->
                         popHandoff.markCommitted(entryId)
                         navController.popBackStack()
@@ -713,6 +748,19 @@ fun MainAppShell(
                             backProgress = rootTabBackProgress
                         )
                     } else null,
+                    onTabDragProgressChanged = { progress ->
+                        dockDragProgress = if (rootTabBackProgress == 0f && !shouldHideDock && !isProfileDetailRoute) {
+                            progress
+                        } else {
+                            null
+                        }
+                    },
+                    onTabDragEnd = { targetTab ->
+                        dockDragProgress = null
+                        if (targetTab != null) {
+                            selectedRootTab = targetTab
+                        }
+                    },
                     dockHeightPx = dockHeightPx,
                     onDockHeightChanged = { if (it > 0) dockHeightPx = it },
                     homeViewModel = homeViewModel,
@@ -729,7 +777,7 @@ fun MainAppShell(
             }
         }
 
-            // Cold-start Hello Mark Motion overlay (ADR-0041): mark-only 0.65s draw-on, tap skips immediately
+            // App-launch Hello Mark Motion overlay (ADR-0041): seamless badge handoff + squiggle write-on, non-skippable
             HelloLaunchOverlay(
                 visible = showLaunchOverlay,
                 onDismiss = { showLaunchOverlay = false }
@@ -744,6 +792,7 @@ private fun HelloLaunchOverlay(
     onDismiss: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val isReducedMotion = LocalReducedMotion.current
     AnimatedVisibility(
         visible = visible,
         enter = EnterTransition.None,
@@ -760,7 +809,8 @@ private fun HelloLaunchOverlay(
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
                 .pointerInput(Unit) {
-                    detectTapGestures { onDismiss() }
+                    // Non-skippable launch splash (ADR-0041): absorb touches until fade-out begins
+                    detectTapGestures { }
                 },
             contentAlignment = Alignment.Center
         ) {
@@ -769,7 +819,9 @@ private fun HelloLaunchOverlay(
                 width = 124.dp,
                 onFinished = {
                     scope.launch {
-                        delay(MotionTokens.HelloMarkMotion.LAUNCH_HOLD_MS.toLong())
+                        if (!isReducedMotion) {
+                            delay(MotionTokens.HelloMarkMotion.LAUNCH_HOLD_MS.toLong())
+                        }
                         onDismiss()
                     }
                 }
@@ -796,19 +848,17 @@ private fun WarmRootTabsHost(
     terminologyState: State<RelationshipTerminology>,
     isReducedMotion: Boolean = false,
     rootTabBackProgress: Float = 0f,
+    dockDragProgress: Float? = null,
     deeperRouteBackProgress: Float = 0f,
     selectionBackProgress: Float = 0f
 ) {
-    val targetProgress = when (activeTab) {
-        HomeNavTab.HOME -> 0f
-        HomeNavTab.PEOPLE -> 1f
-        HomeNavTab.TIMELINE -> 2f
-    }
+    val targetProgress = DockMotionConfig.tabToProgress(activeTab)
     val slideAnimatable = remember { Animatable(targetProgress) }
     val fadeAnimatable = remember { Animatable(targetProgress) }
     val isTabPredictiveBack = rootTabBackProgress > 0f && isMainRootRoute(currentRoute) && activeTab != HomeNavTab.HOME && !isReducedMotion
+    val isDockDragScrub = !isTabPredictiveBack && dockDragProgress != null && isMainRootRoute(currentRoute)
 
-    LaunchedEffect(isTabPredictiveBack, rootTabBackProgress, activeTab, isReducedMotion) {
+    LaunchedEffect(isTabPredictiveBack, rootTabBackProgress, isDockDragScrub, dockDragProgress, activeTab, isReducedMotion) {
         if (isTabPredictiveBack) {
             val scrubbed = interpolateTabProgressForPredictiveBack(
                 currentTab = activeTab,
@@ -817,13 +867,27 @@ private fun WarmRootTabsHost(
             )
             slideAnimatable.snapTo(scrubbed)
             fadeAnimatable.snapTo(scrubbed)
+        } else if (isDockDragScrub) {
+            val dragP = dockDragProgress ?: targetProgress
+            val scrubbed = if (isReducedMotion) {
+                DockMotionConfig.tabToProgress(DockMotionConfig.progressToNearestTab(dragP))
+            } else {
+                dragP.coerceIn(0f, 2f)
+            }
+            slideAnimatable.snapTo(scrubbed)
+            fadeAnimatable.snapTo(scrubbed)
         } else {
             if (slideAnimatable.value != targetProgress || slideAnimatable.targetValue != targetProgress) {
                 launch {
                     if (isReducedMotion) {
                         slideAnimatable.snapTo(targetProgress)
                     } else {
-                        slideAnimatable.animateTo(targetProgress, animationSpec = MotionTokens.tabTransitionTween())
+                        // Keep full-screen root tab transitions on the calm M3 Emphasized tween;
+                        // spring physics apply only to the Floating Bottom Dock selection pill.
+                        slideAnimatable.animateTo(
+                            targetValue = targetProgress,
+                            animationSpec = MotionTokens.tabTransitionTween()
+                        )
                     }
                 }
             }
@@ -840,8 +904,19 @@ private fun WarmRootTabsHost(
     }
     val slideFractionState = slideAnimatable.asState()
     val fadeFractionState = fadeAnimatable.asState()
+    val visualTopTab = if (isDockDragScrub) {
+        DockMotionConfig.progressToNearestTab(dockDragProgress ?: targetProgress)
+    } else {
+        activeTab
+    }
 
     val isDeeperRoute = currentRoute != null && !isMainRootRoute(currentRoute)
+    // Latch whether the active deeper transition belongs to Settings so both forward (Home -> Settings)
+    // and return/pop (Settings -> Home) share the same full-scale front-loaded fade without snapping mid-pop.
+    var useSettingsRecedeStyle by remember { mutableStateOf(isSettingsRoute(currentRoute)) }
+    if (isDeeperRoute) {
+        useSettingsRecedeStyle = isSettingsRoute(currentRoute)
+    }
     val targetDepth = if (isDeeperRoute) 1f else 0f
     val depthAnimatable = remember { Animatable(targetDepth) }
     LaunchedEffect(isDeeperRoute, deeperRouteBackProgress, targetDepth, isReducedMotion) {
@@ -868,6 +943,32 @@ private fun WarmRootTabsHost(
         }
     }
     val depthFractionState = depthAnimatable.asState()
+
+    // Lazy-warm secondary root tabs off Frame 1 so cold start only composes HomeScreen,
+    // then stagger People & Timeline once the splash finishes (or immediately on tap/scrub) (ADR-0041).
+    var isPeopleTabWarmed by remember { mutableStateOf(activeTab == HomeNavTab.PEOPLE) }
+    var isTimelineTabWarmed by remember { mutableStateOf(activeTab == HomeNavTab.TIMELINE) }
+
+    LaunchedEffect(activeTab, dockDragProgress) {
+        val drag = dockDragProgress
+        if (activeTab == HomeNavTab.PEOPLE || (drag != null && drag > 0.05f)) {
+            isPeopleTabWarmed = true
+        }
+        if (activeTab == HomeNavTab.TIMELINE || (drag != null && drag > 1.05f)) {
+            isTimelineTabWarmed = true
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        if (!isPeopleTabWarmed) {
+            delay(750L)
+            isPeopleTabWarmed = true
+        }
+        if (!isTimelineTabWarmed) {
+            delay(200L)
+            isTimelineTabWarmed = true
+        }
+    }
 
     val onNavigateToPeople = remember(navController) {
         {
@@ -920,24 +1021,22 @@ private fun WarmRootTabsHost(
         modifier = Modifier
             .fillMaxSize()
             .graphicsLayer {
-                val depth = depthFractionState.value
-                if (depth >= 0.999f) {
-                    translationX = -size.width * 2f
-                    alpha = 0f
-                } else {
-                    translationX = -depth * (size.width / 3f)
-                    val scale = 1f - (0.08f * depth)
-                    scaleX = scale
-                    scaleY = scale
-                    alpha = 1f
-                }
+                val transform = calculateWarmRootDepthTransform(
+                    depth = depthFractionState.value,
+                    widthPx = size.width,
+                    isSettingsTransition = useSettingsRecedeStyle
+                )
+                translationX = transform.translationX
+                scaleX = transform.scale
+                scaleY = transform.scale
+                alpha = transform.alpha
             }
     ) {
         // Slot 0: Home Screen
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .zIndex(if (activeTab == HomeNavTab.HOME) 1f else 0f)
+                .zIndex(if (visualTopTab == HomeNavTab.HOME) 1f else 0f)
                 .graphicsLayer {
                     val delta = 0f - slideFractionState.value
                     val fade = (1f - kotlin.math.abs(0f - fadeFractionState.value)).coerceIn(0f, 1f)
@@ -966,7 +1065,7 @@ private fun WarmRootTabsHost(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .zIndex(if (activeTab == HomeNavTab.PEOPLE) 1f else 0f)
+                .zIndex(if (visualTopTab == HomeNavTab.PEOPLE) 1f else 0f)
                 .graphicsLayer {
                     val delta = 1f - slideFractionState.value
                     val fade = (1f - kotlin.math.abs(1f - fadeFractionState.value)).coerceIn(0f, 1f)
@@ -979,23 +1078,25 @@ private fun WarmRootTabsHost(
                     }
                 }
         ) {
-            PeopleTabDestination(
-                contactsViewModel = contactsViewModel,
-                onNavigateToHome = onNavigateToHome,
-                onNavigateToArchivedContacts = onNavigateToArchivedContacts,
-                onContactClick = onContactClick,
-                onAddContactClick = onAddContactClick,
-                terminology = terminologyState.value,
-                isReducedMotion = isReducedMotion,
-                selectionBackProgress = if (activeTab == HomeNavTab.PEOPLE) selectionBackProgress else 0f
-            )
+            if (isPeopleTabWarmed) {
+                PeopleTabDestination(
+                    contactsViewModel = contactsViewModel,
+                    onNavigateToHome = onNavigateToHome,
+                    onNavigateToArchivedContacts = onNavigateToArchivedContacts,
+                    onContactClick = onContactClick,
+                    onAddContactClick = onAddContactClick,
+                    terminology = terminologyState.value,
+                    isReducedMotion = isReducedMotion,
+                    selectionBackProgress = if (activeTab == HomeNavTab.PEOPLE) selectionBackProgress else 0f
+                )
+            }
         }
 
         // Slot 2: Timeline Screen (App-Wide Living Timeline)
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .zIndex(if (activeTab == HomeNavTab.TIMELINE) 1f else 0f)
+                .zIndex(if (visualTopTab == HomeNavTab.TIMELINE) 1f else 0f)
                 .graphicsLayer {
                     val delta = 2f - slideFractionState.value
                     val fade = (1f - kotlin.math.abs(2f - fadeFractionState.value)).coerceIn(0f, 1f)
@@ -1008,13 +1109,15 @@ private fun WarmRootTabsHost(
                     }
                 }
         ) {
-            TimelineTabDestination(
-                timelineViewModel = timelineViewModel,
-                onContactClick = onContactClick,
-                onLogEncounterForContact = onLogEncounterForContact,
-                onLogEncounterClick = onLogEncounterClick,
-                selectionBackProgress = if (activeTab == HomeNavTab.TIMELINE) selectionBackProgress else 0f
-            )
+            if (isTimelineTabWarmed) {
+                TimelineTabDestination(
+                    timelineViewModel = timelineViewModel,
+                    onContactClick = onContactClick,
+                    onLogEncounterForContact = onLogEncounterForContact,
+                    onLogEncounterClick = onLogEncounterClick,
+                    selectionBackProgress = if (activeTab == HomeNavTab.TIMELINE) selectionBackProgress else 0f
+                )
+            }
         }
     }
 }
@@ -1111,6 +1214,7 @@ private fun MainAppNavHost(
     deeperRouteBackProgress: Float,
     popHandoff: PredictiveBackPopHandoff,
     onDeeperRouteBackProgress: (Float) -> Unit,
+    onDeeperRouteBackCommitStarted: () -> Unit = {},
     onDeeperRouteBackCommit: (String) -> Unit,
     onDetailSelectionModeChanged: (Boolean) -> Unit,
     onDetailSelectionBackProgress: (Float) -> Unit,
@@ -1126,13 +1230,26 @@ private fun MainAppNavHost(
     val useRootBridgeState = rememberUpdatedState(useRootBridgeForCurrentRoute)
     val deeperBackProgressState = rememberUpdatedState(deeperRouteBackProgress)
 
+    LaunchedEffect(
+        userPreferences?.notificationHour,
+        userPreferences?.notificationMinute,
+        userPreferences?.defaultSnoozeDays,
+        userPreferences?.serendipityPromptsEnabled
+    ) {
+        val prefs = userPreferences ?: return@LaunchedEffect
+        quickActionViewModel.repository.setDefaultNotificationTime(prefs.notificationHour, prefs.notificationMinute)
+        quickActionViewModel.repository.setDefaultSnoozeDays(prefs.defaultSnoozeDays)
+        quickActionViewModel.repository.setSerendipityPromptsEnabled(prefs.serendipityPromptsEnabled)
+    }
+
     val settingsViewModel = remember(preferencesRepository, quickActionViewModel) {
         val wm = try { WorkManager.getInstance(context.applicationContext) } catch (_: Exception) { null }
         SettingsViewModel(
             preferencesRepository = preferencesRepository,
             contactRepository = quickActionViewModel.repository,
             workManager = wm,
-            captureFlowRepository = quickActionViewModel.captureFlowRepository
+            captureFlowRepository = quickActionViewModel.captureFlowRepository,
+            backupUriIo = com.example.hello.platform.portability.AndroidSafBackupUriIo(context.applicationContext)
         )
     }
 
@@ -1301,7 +1418,6 @@ private fun MainAppNavHost(
                     uiState = settingsUiState,
                     onEvent = settingsViewModel::onEvent,
                     onNavigateBack = { navController.popBackStack() },
-                    onNavigateToTerminology = { navController.navigateSafely(SettingsTerminologyRoute.ROUTE_NAME) },
                     onNavigateToFlows = { navController.navigateSafely(SettingsFlowsRoute.ROUTE_NAME) },
                     onNavigateToTags = { navController.navigateSafely(SettingsTagsRoute.ROUTE_NAME) },
                     onNavigateToData = { navController.navigateSafely(SettingsDataRoute.ROUTE_NAME) },
@@ -1322,23 +1438,6 @@ private fun MainAppNavHost(
             ) {
                 val settingsUiState by settingsViewModel.uiState.collectAsStateWithLifecycle()
                 SettingsFlowsScreen(
-                    uiState = settingsUiState,
-                    onEvent = settingsViewModel::onEvent,
-                    onNavigateBack = { navController.popBackStack() }
-                )
-            }
-
-            settingsBridgedComposable(
-                route = SettingsTerminologyRoute.ROUTE_NAME,
-                isReducedMotion = isReducedMotion,
-                popHandoff = popHandoff,
-                useRootBridge = { useRootBridgeState.value },
-                deeperBackProgress = { deeperBackProgressState.value },
-                onDeeperBackProgress = onDeeperRouteBackProgress,
-                onDeeperBackCommit = onDeeperRouteBackCommit
-            ) {
-                val settingsUiState by settingsViewModel.uiState.collectAsStateWithLifecycle()
-                SettingsTerminologyScreen(
                     uiState = settingsUiState,
                     onEvent = settingsViewModel::onEvent,
                     onNavigateBack = { navController.popBackStack() }
@@ -1517,6 +1616,7 @@ private fun MainAppNavHost(
                     isReducedMotion = isReducedMotion,
                     backProgress = deeperBackProgressState.value,
                     onBackProgress = onDeeperRouteBackProgress,
+                    onBackCommitStarted = onDeeperRouteBackCommitStarted,
                     onBackCommit = { onDeeperRouteBackCommit(backStackEntry.id) }
                 ) {
                     ScreenDepthWrapper(isDepthVisible = false) {
@@ -1565,6 +1665,7 @@ private fun MainAppNavHost(
                     isReducedMotion = isReducedMotion,
                     backProgress = deeperBackProgressState.value,
                     onBackProgress = onDeeperRouteBackProgress,
+                    onBackCommitStarted = onDeeperRouteBackCommitStarted,
                     onBackCommit = { onDeeperRouteBackCommit(backStackEntry.id) }
                 ) {
                     ScreenDepthWrapper(isDepthVisible = false) {
@@ -1654,6 +1755,7 @@ private fun MainAppNavHost(
                     isReducedMotion = isReducedMotion,
                     backProgress = deeperBackProgressState.value,
                     onBackProgress = onDeeperRouteBackProgress,
+                    onBackCommitStarted = onDeeperRouteBackCommitStarted,
                     onBackCommit = { onDeeperRouteBackCommit(backStackEntry.id) }
                 ) {
                     ScreenDepthWrapper(isDepthVisible = false) {
@@ -1767,6 +1869,7 @@ private fun DeeperRouteBackWrapper(
     isReducedMotion: Boolean,
     backProgress: Float,
     onBackProgress: (Float) -> Unit,
+    onBackCommitStarted: () -> Unit = {},
     onBackCommit: () -> Unit,
     content: @Composable () -> Unit
 ) {
@@ -1783,6 +1886,7 @@ private fun DeeperRouteBackWrapper(
         isReducedMotion = isReducedMotion,
         onProgressChanged = onBackProgress,
         finishOnCommit = true,
+        onCommitFinishStarted = onBackCommitStarted,
         onCommit = onBackCommit
     )
     Box(
@@ -1853,6 +1957,8 @@ private fun FloatingDockOverlay(
     activeDetailContactId: String? = null,
     profileReminderSavedEventId: Long = 0L,
     overridePillProgress: Float? = null,
+    onTabDragProgressChanged: (Float?) -> Unit = {},
+    onTabDragEnd: (HomeNavTab?) -> Unit = {},
     dockHeightPx: Int,
     onDockHeightChanged: (Int) -> Unit,
     homeViewModel: HomeViewModel,
@@ -1922,6 +2028,8 @@ private fun FloatingDockOverlay(
             peopleTabLabel = preferredTerminology.pluralTitle,
             addContactLabel = preferredTerminology.addActionTitle(),
             overridePillProgress = overridePillProgress,
+            onTabDragProgressChanged = onTabDragProgressChanged,
+            onTabDragEnd = onTabDragEnd,
             profileMorphProgressProvider = { profileMorphProgressState.value },
             isProfileMorphReversing = isProfileMorphReversing,
             isProfileEncounterMode = isProfileEncounterMode,
@@ -2103,13 +2211,30 @@ private fun SnackbarFeedbackCollector(
     }
     LaunchedEffect(quickActionUiState.userMessage) {
         val msg = quickActionUiState.userMessage ?: return@LaunchedEffect
-        val shouldPlaySuccessHaptic = !quickActionUiState.isOpen
+        val isSaveConfirmation = !quickActionUiState.isOpen && quickActionUiState.lastUndoRecord != null
         quickActionViewModel.onEvent(QuickActionUiEvent.OnDismissUserMessage)
         launchToast {
-            if (shouldPlaySuccessHaptic) {
+            if (isSaveConfirmation) {
                 helloHaptics.perform(SemanticHapticType.SUCCESS_CONFIRMATION)
+                val result = snackbarHostState.showHelloToast(
+                    message = msg,
+                    actionLabel = "Undo",
+                    durationMs = TOAST_DURATION_SAVE_UNDO_MS
+                )
+                if (result == SnackbarResult.ActionPerformed) {
+                    helloHaptics.perform(SemanticHapticType.MODE_TOGGLE)
+                    val undoneMessage = quickActionViewModel.undoLastCapture()
+                    if (undoneMessage != null) {
+                        snackbarHostState.showHelloToast(
+                            message = undoneMessage,
+                            durationMs = TOAST_DURATION_UNDO_FOLLOWUP_MS,
+                            semanticType = ToastSemanticType.SUCCESS
+                        )
+                    }
+                }
+            } else {
+                snackbarHostState.showHelloToast(msg, durationMs = TOAST_DURATION_INFORMATIONAL_MS)
             }
-            snackbarHostState.showHelloToast(msg, durationMs = TOAST_DURATION_INFORMATIONAL_MS)
         }
     }
 }

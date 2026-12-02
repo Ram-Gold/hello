@@ -32,7 +32,9 @@ import com.example.hello.domain.model.formatParticipantNames
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import java.time.DayOfWeek
 import java.time.Duration
+import java.time.temporal.TemporalAdjusters
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
@@ -109,12 +111,20 @@ object CheckInDigestPlanner {
     fun computeInitialDelayMillis(
         now: ZonedDateTime,
         preferredHour: Int,
-        preferredMinute: Int
+        preferredMinute: Int,
+        preferredDayOfWeek: DayOfWeek? = null
     ): Long {
         val targetTime = LocalTime.of(preferredHour.coerceIn(0, 23), preferredMinute.coerceIn(0, 59))
-        var target = now.toLocalDate().atTime(targetTime).atZone(now.zone)
+        var target = if (preferredDayOfWeek != null) {
+            now.toLocalDate()
+                .with(TemporalAdjusters.nextOrSame(preferredDayOfWeek))
+                .atTime(targetTime)
+                .atZone(now.zone)
+        } else {
+            now.toLocalDate().atTime(targetTime).atZone(now.zone)
+        }
         if (!target.isAfter(now)) {
-            target = target.plusDays(1L)
+            target = target.plusDays(if (preferredDayOfWeek != null) 7L else 1L)
         }
         return Duration.between(now, target).toMillis().coerceAtLeast(60_000L)
     }
@@ -128,6 +138,7 @@ object CheckInDigestScheduler {
         frequency: CheckInDigestFrequency,
         preferredHour: Int,
         preferredMinute: Int,
+        preferredDayOfWeek: DayOfWeek = DayOfWeek.SUNDAY,
         now: ZonedDateTime = ZonedDateTime.now(),
         existingPeriodicWorkPolicy: ExistingPeriodicWorkPolicy = ExistingPeriodicWorkPolicy.UPDATE
     ) {
@@ -140,7 +151,8 @@ object CheckInDigestScheduler {
         val initialDelayMs = CheckInDigestPlanner.computeInitialDelayMillis(
             now = now,
             preferredHour = preferredHour,
-            preferredMinute = preferredMinute
+            preferredMinute = preferredMinute,
+            preferredDayOfWeek = preferredDayOfWeek
         )
         val request = PeriodicWorkRequestBuilder<CheckInDigestWorker>(
             frequency.intervalDays,

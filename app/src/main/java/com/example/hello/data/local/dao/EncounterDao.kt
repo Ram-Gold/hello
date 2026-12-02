@@ -74,4 +74,10 @@ interface EncounterDao {
 
     @Query("DELETE FROM encounters WHERE id = :id")
     suspend fun deleteEncounterById(id: String)
+
+    @Query("DELETE FROM encounters")
+    suspend fun deleteAllEncounters()
+
+    @Query("DELETE FROM person_encounters")
+    suspend fun deleteAllPersonEncounters()
 }

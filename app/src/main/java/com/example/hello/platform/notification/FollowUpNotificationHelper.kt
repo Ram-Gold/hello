@@ -67,12 +67,15 @@ object FollowUpNotificationHelper {
     /**
      * Checks whether the Reminders notification channel is enabled (not IMPORTANCE_NONE).
      */
-    fun isNotificationChannelEnabled(context: Context): Boolean {
-        ensureNotificationChannel(context)
+    fun isNotificationChannelEnabled(
+        context: Context,
+        channelId: String = CHANNEL_ID
+    ): Boolean {
+        if (channelId == CHANNEL_ID) ensureNotificationChannel(context)
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-            val channel = manager?.getNotificationChannel(CHANNEL_ID)
+            val channel = manager?.getNotificationChannel(channelId)
             if (channel != null && channel.importance == NotificationManager.IMPORTANCE_NONE) {
                 return false
             }
@@ -80,8 +83,11 @@ object FollowUpNotificationHelper {
         return true
     }
 
-    fun isFullyDeliverable(context: Context): Boolean =
-        hasNotificationPermission(context) && isNotificationChannelEnabled(context)
+    fun isFullyDeliverable(
+        context: Context,
+        channelId: String = CHANNEL_ID
+    ): Boolean =
+        hasNotificationPermission(context) && isNotificationChannelEnabled(context, channelId)
 
     fun createAppNotificationSettingsIntent(context: Context): Intent {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -95,12 +101,15 @@ object FollowUpNotificationHelper {
         }
     }
 
-    fun createChannelNotificationSettingsIntent(context: Context): Intent {
+    fun createChannelNotificationSettingsIntent(
+        context: Context,
+        channelId: String = CHANNEL_ID
+    ): Intent {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            ensureNotificationChannel(context)
+            if (channelId == CHANNEL_ID) ensureNotificationChannel(context)
             Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).apply {
                 putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                putExtra(Settings.EXTRA_CHANNEL_ID, CHANNEL_ID)
+                putExtra(Settings.EXTRA_CHANNEL_ID, channelId)
             }
         } else {
             createAppNotificationSettingsIntent(context)

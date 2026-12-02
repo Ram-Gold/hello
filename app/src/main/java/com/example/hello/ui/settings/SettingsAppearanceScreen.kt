@@ -1,6 +1,5 @@
 package com.example.hello.ui.settings
 
-import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
@@ -16,6 +15,8 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import com.example.hello.ui.components.HelloToastDefaults
 import com.example.hello.ui.components.HelloToastHost
+import com.example.hello.ui.components.TOAST_DURATION_INFORMATIONAL_MS
+import com.example.hello.ui.components.showHelloToast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -33,10 +34,12 @@ fun SettingsAppearanceScreen(
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(uiState.userMessage) {
-        uiState.userMessage?.let { msg ->
-            snackbarHostState.showSnackbar(msg)
-            onEvent(SettingsUiEvent.OnDismissUserMessage)
-        }
+        val msg = uiState.userMessage ?: return@LaunchedEffect
+        onEvent(SettingsUiEvent.OnDismissUserMessage)
+        snackbarHostState.showHelloToast(
+            message = msg,
+            durationMs = TOAST_DURATION_INFORMATIONAL_MS
+        )
     }
 
     Scaffold(
@@ -50,7 +53,7 @@ fun SettingsAppearanceScreen(
         },
         topBar = {
             PixelStyleTopBar(
-                title = "Appearance",
+                title = "Appearance & Feel",
                 onNavigateBack = onNavigateBack,
                 modifier = Modifier.padding(
                     top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -89,28 +92,21 @@ fun SettingsAppearanceScreen(
                 }
             }
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                item {
-                    SettingsSubsection(title = "Material You") {
-                        SwitchSettingItem(
-                            title = "Dynamic Color",
-                            subtitle = "Derive accents and surfaces dynamically from system wallpaper",
-                            checked = uiState.dynamicColor,
-                            onCheckedChange = { onEvent(SettingsUiEvent.OnToggleDynamicColor(it)) },
-                            shape = shapeFor(0, 1)
-                        )
-                    }
-                }
-            }
-
             item {
-                SettingsSubsection(title = "Motion & Accessibility") {
+                SettingsSubsection(title = "Motion & Tactile Feel") {
                     SwitchSettingItem(
                         title = "Reduce Animations",
                         subtitle = "Turn off transitions and spring animations for instant 0ms cuts and reduced motion",
                         checked = uiState.reduceAnimations,
                         onCheckedChange = { onEvent(SettingsUiEvent.OnToggleReduceAnimations(it)) },
-                        shape = shapeFor(0, 1)
+                        shape = shapeFor(0, 2)
+                    )
+                    SwitchSettingItem(
+                        title = "Tactile Feedback",
+                        subtitle = "Subtle haptic clicks for tabs, saves, and destructive actions",
+                        checked = uiState.hapticsEnabled,
+                        onCheckedChange = { onEvent(SettingsUiEvent.OnToggleHaptics(it)) },
+                        shape = shapeFor(1, 2)
                     )
                 }
             }

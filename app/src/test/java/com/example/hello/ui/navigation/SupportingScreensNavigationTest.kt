@@ -10,11 +10,11 @@ class SupportingScreensNavigationTest {
     @Test
     fun routes_haveExpectedNames() {
         assertEquals("settings", SettingsRoute.ROUTE_NAME)
-        assertEquals("settings/terminology", SettingsTerminologyRoute.ROUTE_NAME)
-        assertEquals("settings/tags", SettingsTagsRoute.ROUTE_NAME)
+        assertEquals("settings/flows", SettingsFlowsRoute.ROUTE_NAME)
+        assertEquals("settings/directory", SettingsTagsRoute.ROUTE_NAME)
         assertEquals("settings/data", SettingsDataRoute.ROUTE_NAME)
         assertEquals("settings/appearance", SettingsAppearanceRoute.ROUTE_NAME)
-        assertEquals("settings/preferences", SettingsPreferencesRoute.ROUTE_NAME)
+        assertEquals("settings/notifications", SettingsPreferencesRoute.ROUTE_NAME)
         assertEquals("settings/about", SettingsAboutRoute.ROUTE_NAME)
         assertEquals("onboarding", OnboardingRoute.ROUTE_NAME)
         assertEquals("home", HomeRoute.ROUTE_NAME)
@@ -22,7 +22,7 @@ class SupportingScreensNavigationTest {
 
         // All settings routes must hide the floating bottom dock
         org.junit.Assert.assertTrue(shouldHideFloatingDock(SettingsRoute.ROUTE_NAME))
-        org.junit.Assert.assertTrue(shouldHideFloatingDock(SettingsTerminologyRoute.ROUTE_NAME))
+        org.junit.Assert.assertTrue(shouldHideFloatingDock(SettingsFlowsRoute.ROUTE_NAME))
         org.junit.Assert.assertTrue(shouldHideFloatingDock(SettingsTagsRoute.ROUTE_NAME))
         org.junit.Assert.assertTrue(shouldHideFloatingDock(SettingsDataRoute.ROUTE_NAME))
         org.junit.Assert.assertTrue(shouldHideFloatingDock(SettingsAppearanceRoute.ROUTE_NAME))

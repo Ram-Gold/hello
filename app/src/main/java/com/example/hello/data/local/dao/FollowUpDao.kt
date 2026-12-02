@@ -81,4 +81,10 @@ interface FollowUpDao {
 
     @Query("DELETE FROM follow_ups WHERE contactId = :contactId")
     suspend fun deleteFollowUpsForContact(contactId: String)
+
+    @Query("DELETE FROM follow_ups")
+    suspend fun deleteAllFollowUps()
+
+    @Query("DELETE FROM person_follow_ups")
+    suspend fun deleteAllPersonFollowUps()
 }

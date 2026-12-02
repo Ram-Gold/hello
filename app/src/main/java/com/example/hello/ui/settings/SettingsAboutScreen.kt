@@ -17,14 +17,6 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Replay
-import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -38,11 +30,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.hello.ui.components.AnimatedHelloHorizontalLogo
+import com.example.hello.ui.components.HelloAlertDialog
 import com.example.hello.ui.haptics.LocalHelloHaptics
 import com.example.hello.ui.haptics.SemanticHapticType
+import com.example.hello.ui.components.HelloIcons
 
 @Composable
 fun SettingsAboutScreen(
@@ -102,23 +97,30 @@ fun SettingsAboutScreen(
             }
 
             item {
+                val context = LocalContext.current
+                val versionName = remember(context) {
+                    runCatching {
+                        @Suppress("DEPRECATION")
+                        context.packageManager.getPackageInfo(context.packageName, 0).versionName
+                    }.getOrNull() ?: "1.0"
+                }
                 SettingsSubsection(title = "Application") {
                     SettingsItem(
                         title = "Hello Personal CRM",
-                        subtitle = "v1.0.0-alpha, Native Kotlin & Jetpack Compose",
+                        subtitle = "v$versionName, Native Kotlin & Jetpack Compose",
                         shape = shapeFor(0, 3),
-                        onClick = {}
+                        onClick = null
                     )
                     SettingsItem(
                         title = "Replay Onboarding",
                         subtitle = "Walk through welcome, appearance, week start, and setup again",
                         shape = shapeFor(1, 3),
                         leadingIcon = {
-                            Icon(Icons.Rounded.Replay, null, tint = MaterialTheme.colorScheme.primary)
+                            Icon(HelloIcons.RotateCcw, null, tint = MaterialTheme.colorScheme.primary)
                         },
                         trailingContent = {
                             Icon(
-                                Icons.Rounded.ChevronRight,
+                                HelloIcons.ChevronRight,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -130,11 +132,11 @@ fun SettingsAboutScreen(
                         subtitle = "Third-party libraries and bundled typefaces",
                         shape = shapeFor(2, 3),
                         leadingIcon = {
-                            Icon(Icons.Rounded.Description, null, tint = MaterialTheme.colorScheme.primary)
+                            Icon(HelloIcons.FileText, null, tint = MaterialTheme.colorScheme.primary)
                         },
                         trailingContent = {
                             Icon(
-                                Icons.Rounded.ChevronRight,
+                                HelloIcons.ChevronRight,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -145,16 +147,16 @@ fun SettingsAboutScreen(
             }
 
             item {
-                val totalInvariants = 4
+                val totalInvariants = 5
                 SettingsSubsection(title = "Principles") {
                     SettingsItem(
                         title = "1. Zero Backend, Zero Accounts",
                         subtitle = "No remote servers, no cloud accounts, and no telemetry. Everything stays on your device.",
                         shape = shapeFor(0, totalInvariants),
                         leadingIcon = {
-                            Icon(Icons.Rounded.Lock, null, tint = MaterialTheme.colorScheme.primary)
+                            Icon(HelloIcons.Lock, null, tint = MaterialTheme.colorScheme.primary)
                         },
-                        onClick = {}
+                        onClick = null
                     )
 
                     SettingsItem(
@@ -162,9 +164,9 @@ fun SettingsAboutScreen(
                         subtitle = "Stored in local SQLite (Room + FTS5). Export your data anytime as JSON, Markdown, or CSV.",
                         shape = shapeFor(1, totalInvariants),
                         leadingIcon = {
-                            Icon(Icons.Rounded.Shield, null, tint = MaterialTheme.colorScheme.primary)
+                            Icon(HelloIcons.Shield, null, tint = MaterialTheme.colorScheme.primary)
                         },
-                        onClick = {}
+                        onClick = null
                     )
 
                     SettingsItem(
@@ -172,9 +174,9 @@ fun SettingsAboutScreen(
                         subtitle = "Lean capture screen with no main-thread disk I/O during launch.",
                         shape = shapeFor(2, totalInvariants),
                         leadingIcon = {
-                            Icon(Icons.Rounded.Speed, null, tint = MaterialTheme.colorScheme.primary)
+                            Icon(HelloIcons.Zap, null, tint = MaterialTheme.colorScheme.primary)
                         },
-                        onClick = {}
+                        onClick = null
                     )
 
                     SettingsItem(
@@ -182,9 +184,19 @@ fun SettingsAboutScreen(
                         subtitle = "Never reads your phone contacts. Location is foreground-only when logging a meeting.",
                         shape = shapeFor(3, totalInvariants),
                         leadingIcon = {
-                            Icon(Icons.Rounded.Lock, null, tint = MaterialTheme.colorScheme.primary)
+                            Icon(HelloIcons.Lock, null, tint = MaterialTheme.colorScheme.primary)
                         },
-                        onClick = {}
+                        onClick = null
+                    )
+
+                    SettingsItem(
+                        title = "5. Opt-In Online Avatar Illustrations",
+                        subtitle = "Avatar Playground fetches anonymous DiceBear Notionist SVGs only while you edit an avatar, with zero personal data sent.",
+                        shape = shapeFor(4, totalInvariants),
+                        leadingIcon = {
+                            Icon(HelloIcons.User, null, tint = MaterialTheme.colorScheme.primary)
+                        },
+                        onClick = null
                     )
                 }
             }
@@ -273,14 +285,14 @@ private val FONT_AND_ASSET_NOTICES = listOf(
         name = "Nunito (Mallow alias)",
         author = "The Nunito Project Authors (Vernon Adams)",
         licenseName = "SIL OFL 1.1",
-        description = "Rounded sans-serif typeface bundled for display, heading, and title typography (nunito_*.ttf and mallow_*.ttf).",
+        description = "Rounded sans-serif typeface bundled for display, heading, and title typography (mallow_*.ttf).",
         licenseText = SIL_OFL_1_1_LICENSE
     ),
     OpenSourceNotice(
         name = "Open Sans (Vellum alias)",
         author = "The Open Sans Project Authors (Monotype Design Team)",
         licenseName = "SIL OFL 1.1",
-        description = "Humanist sans-serif typeface bundled for body copy, captions, and UI labels (opensans_*.ttf and vellum_*.ttf).",
+        description = "Humanist sans-serif typeface bundled for body copy, captions, and UI labels (vellum_*.ttf).",
         licenseText = SIL_OFL_1_1_LICENSE
     )
 )
@@ -297,7 +309,7 @@ private val RUNTIME_LIBRARY_NOTICES = listOf(
         name = "Jetpack Compose & Material 3",
         author = "The Android Open Source Project",
         licenseName = "Apache 2.0",
-        description = "Declarative UI toolkit, Material Design 3 components, Material Icons, and Activity Compose integration.",
+        description = "Declarative UI toolkit, Material Design 3 components, and Activity Compose integration.",
         licenseText = APACHE_2_LICENSE
     ),
     OpenSourceNotice(
@@ -312,6 +324,13 @@ private val RUNTIME_LIBRARY_NOTICES = listOf(
         author = "The Android Open Source Project",
         licenseName = "Apache 2.0",
         description = "Kotlin Android extensions (core-ktx), system launch splash screen API, and lifecycle runtime.",
+        licenseText = APACHE_2_LICENSE
+    ),
+    OpenSourceNotice(
+        name = "AndroidX ProfileInstaller",
+        author = "The Android Open Source Project",
+        licenseName = "Apache 2.0",
+        description = "Baseline Profile installer for ahead-of-time ART compilation and sub-50ms cold start.",
         licenseText = APACHE_2_LICENSE
     ),
     OpenSourceNotice(
@@ -385,7 +404,7 @@ fun SettingsLicensesScreen(
                             shape = shapeFor(index, ARTWORK_AND_ICON_NOTICES.size),
                             trailingContent = {
                                 Icon(
-                                    Icons.Rounded.ChevronRight,
+                                    HelloIcons.ChevronRight,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -405,7 +424,7 @@ fun SettingsLicensesScreen(
                             shape = shapeFor(index, FONT_AND_ASSET_NOTICES.size),
                             trailingContent = {
                                 Icon(
-                                    Icons.Rounded.ChevronRight,
+                                    HelloIcons.ChevronRight,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -425,7 +444,7 @@ fun SettingsLicensesScreen(
                             shape = shapeFor(index, RUNTIME_LIBRARY_NOTICES.size),
                             trailingContent = {
                                 Icon(
-                                    Icons.Rounded.ChevronRight,
+                                    HelloIcons.ChevronRight,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -439,15 +458,9 @@ fun SettingsLicensesScreen(
     }
 
     selectedNotice?.let { notice ->
-        AlertDialog(
+        HelloAlertDialog(
             onDismissRequest = { selectedNotice = null },
-            title = {
-                Text(
-                    text = notice.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-            },
+            title = notice.name,
             text = {
                 Column(
                     modifier = Modifier

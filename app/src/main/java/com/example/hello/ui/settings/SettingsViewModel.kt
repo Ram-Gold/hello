@@ -3,6 +3,7 @@ package com.example.hello.ui.settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.workDataOf
 import com.example.hello.data.preferences.CheckInDigestFrequency
@@ -15,10 +16,14 @@ import com.example.hello.domain.model.CaptureComponentType
 import com.example.hello.domain.model.FlowPreset
 import com.example.hello.domain.model.RelationshipTerminology
 import com.example.hello.domain.model.Tag
+import com.example.hello.platform.portability.BackupSnapshotCodec
+import com.example.hello.platform.portability.BackupUriIo
 import com.example.hello.platform.portability.ExportDataWorker
+import com.example.hello.platform.portability.RestoreMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.UUID
@@ -27,7 +32,8 @@ class SettingsViewModel(
     private val preferencesRepository: UserPreferencesRepository,
     private val contactRepository: ContactRepository,
     private val workManager: WorkManager? = null,
-    private val captureFlowRepository: CaptureFlowRepository = CaptureFlowRepository(contactRepository.database)
+    private val captureFlowRepository: CaptureFlowRepository = CaptureFlowRepository(contactRepository.database),
+    private val backupUriIo: BackupUriIo? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SettingsUiState())
@@ -38,6 +44,8 @@ class SettingsViewModel(
         viewModelScope.launch {
             preferencesRepository.userPreferencesFlow.collect { prefs ->
                 contactRepository.setDefaultNotificationTime(prefs.notificationHour, prefs.notificationMinute)
+                contactRepository.setDefaultSnoozeDays(prefs.defaultSnoozeDays)
+                contactRepository.setSerendipityPromptsEnabled(prefs.serendipityPromptsEnabled)
                 _uiState.update {
                     it.copy(
                         userName = prefs.userName,
@@ -49,7 +57,11 @@ class SettingsViewModel(
                         reduceAnimations = prefs.reduceAnimations,
                         notificationHour = prefs.notificationHour,
                         notificationMinute = prefs.notificationMinute,
+                        defaultSnoozeDays = prefs.defaultSnoozeDays,
                         checkInDigestFrequency = prefs.checkInDigestFrequency,
+                        checkInDigestWeekday = prefs.checkInDigestWeekday,
+                        serendipityPromptsEnabled = prefs.serendipityPromptsEnabled,
+                        hapticsEnabled = prefs.hapticsEnabled,
                         activeFlowPresetId = prefs.activeFlowPresetId,
                         selectedEditingPresetId = prefs.activeFlowPresetId
                     )
@@ -61,6 +73,56 @@ class SettingsViewModel(
         viewModelScope.launch {
             contactRepository.tags.collect { tags ->
                 _uiState.update { it.copy(tags = tags) }
+            }
+        }
+
+        // Collect live on-device DB stats
+        viewModelScope.launch {
+            combine(
+                contactRepository.contacts,
+                contactRepository.encounters,
+                contactRepository.followUps,
+                contactRepository.tags
+            ) { contacts, encounters, followUps, tags ->
+                DatabaseStats(
+                    contactsCount = contacts.size,
+                    encountersCount = encounters.size,
+                    upcomingRemindersCount = followUps.count { !it.isDone },
+                    tagsCount = tags.size
+                )
+            }.collect { stats ->
+                _uiState.update { it.copy(databaseStats = stats) }
+            }
+        }
+
+        // Observe Export Bundle WorkManager status
+        if (workManager != null) {
+            viewModelScope.launch {
+                var sawRunning = false
+                workManager.getWorkInfosByTagFlow(ExportDataWorker.WORK_TAG_EXPORT).collect { infos ->
+                    val latest = infos.lastOrNull()
+                    val active = infos.any {
+                        it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.RUNNING
+                    }
+                    if (active) {
+                        sawRunning = true
+                    }
+                    _uiState.update { state ->
+                        val completionMessage = when {
+                            sawRunning && !active && latest?.state == WorkInfo.State.SUCCEEDED -> {
+                                sawRunning = false
+                                val exportedContacts = latest.outputData.getInt(ExportDataWorker.KEY_CONTACT_COUNT, 0)
+                                "Export Bundle ready ($exportedContacts contacts)"
+                            }
+                            sawRunning && !active && latest?.state == WorkInfo.State.FAILED -> {
+                                sawRunning = false
+                                latest.outputData.getString(ExportDataWorker.KEY_ERROR) ?: "Export Bundle failed"
+                            }
+                            else -> state.userMessage
+                        }
+                        state.copy(isExporting = active, userMessage = completionMessage)
+                    }
+                }
             }
         }
 
@@ -205,42 +267,119 @@ class SettingsViewModel(
                 }
             }
 
-            SettingsUiEvent.OnExportMarkdownZip -> {
-                val count = contactRepository.contacts.value.size
-                val payload = buildString {
-                    appendLine("# Hello CRM - Local Markdown Export")
-                    appendLine("Total Contacts: $count")
-                    appendLine("Exported at: ${java.time.Instant.now()}")
-                    appendLine()
-                    contactRepository.contacts.value.forEach { c ->
-                        appendLine("## ${c.name}")
-                        appendLine("- Context: ${c.contextSubtitle}")
-                        appendLine()
+            SettingsUiEvent.OnExportBackupJson -> {
+                viewModelScope.launch {
+                    val snapshot = contactRepository.buildBackupSnapshot()
+                    val payload = BackupSnapshotCodec.encode(snapshot)
+                    _uiState.update {
+                        it.copy(
+                            userMessage = "Prepared Backup Snapshot (${snapshot.contacts.size} records)",
+                            exportSharePayload = payload
+                        )
                     }
                 }
-                _uiState.update {
-                    it.copy(
-                        userMessage = "Exported $count ${it.terminology.pluralTitle.lowercase()} to Markdown",
-                        exportSharePayload = payload
-                    )
+            }
+
+            is SettingsUiEvent.OnSaveBackupSnapshotToUri -> {
+                val io = backupUriIo ?: return
+                viewModelScope.launch {
+                    runCatching {
+                        val snapshot = contactRepository.buildBackupSnapshot()
+                        val payload = BackupSnapshotCodec.encode(snapshot)
+                        io.writeText(event.outputUri, payload)
+                        snapshot.contacts.size
+                    }.onSuccess { count ->
+                        _uiState.update {
+                            it.copy(userMessage = "Backup Snapshot saved ($count contacts)")
+                        }
+                    }.onFailure { err ->
+                        _uiState.update {
+                            it.copy(userMessage = err.message ?: "Failed to save Backup Snapshot")
+                        }
+                    }
                 }
             }
 
-            SettingsUiEvent.OnExportBackupJson -> {
-                val count = contactRepository.contacts.value.size
-                val payload = """{"version": 1, "exportedAt": "${java.time.Instant.now()}", "contactsCount": $count}"""
-                _uiState.update {
-                    it.copy(
-                        userMessage = "Exported JSON backup ($count records)",
-                        exportSharePayload = payload
-                    )
+            is SettingsUiEvent.OnRestoreBackupFromUri -> {
+                val io = backupUriIo ?: return
+                viewModelScope.launch {
+                    runCatching {
+                        val json = io.readText(event.inputUri)
+                        BackupSnapshotCodec.decode(json)
+                    }.onSuccess { snapshot ->
+                        _uiState.update { it.copy(pendingRestoreSnapshot = snapshot) }
+                    }.onFailure { err ->
+                        _uiState.update {
+                            it.copy(userMessage = err.message ?: "Could not read Backup Snapshot")
+                        }
+                    }
                 }
             }
 
-            SettingsUiEvent.OnRebuildCache -> {
-                val count = contactRepository.contacts.value.size
-                _uiState.update {
-                    it.copy(userMessage = "Rebuilt cache for $count ${it.terminology.pluralTitle.lowercase()} in 18ms")
+            is SettingsUiEvent.OnPrepareRestoreBackup -> {
+                val parsed = runCatching { BackupSnapshotCodec.decode(event.json) }
+                parsed.onSuccess { snapshot ->
+                    _uiState.update { it.copy(pendingRestoreSnapshot = snapshot) }
+                }.onFailure { err ->
+                    _uiState.update {
+                        it.copy(userMessage = err.message ?: "Invalid Backup Snapshot file")
+                    }
+                }
+            }
+
+            SettingsUiEvent.OnDismissRestoreDialog -> {
+                _uiState.update { it.copy(pendingRestoreSnapshot = null) }
+            }
+
+            is SettingsUiEvent.OnConfirmRestoreBackup -> {
+                val snapshot = _uiState.value.pendingRestoreSnapshot ?: return
+                viewModelScope.launch {
+                    _uiState.update { it.copy(isRestoring = true, pendingRestoreSnapshot = null) }
+                    runCatching {
+                        contactRepository.restoreBackupSnapshot(snapshot, event.mode)
+                        preferencesRepository.setHasSeededSampleData(true)
+                    }.onSuccess {
+                        val verb = if (event.mode == RestoreMode.MERGE) "Merged" else "Restored"
+                        _uiState.update {
+                            it.copy(
+                                isRestoring = false,
+                                userMessage = "$verb ${snapshot.contacts.size} contacts from Backup Snapshot"
+                            )
+                        }
+                    }.onFailure { err ->
+                        _uiState.update {
+                            it.copy(
+                                isRestoring = false,
+                                userMessage = err.message ?: "Failed to restore Backup Snapshot"
+                            )
+                        }
+                    }
+                }
+            }
+
+            SettingsUiEvent.OnClearSampleData -> {
+                viewModelScope.launch {
+                    val removed = contactRepository.clearSampleData()
+                    preferencesRepository.setHasSeededSampleData(true)
+                    _uiState.update {
+                        it.copy(
+                            userMessage = if (removed > 0) {
+                                "Cleared $removed sample contacts"
+                            } else {
+                                "No sample contacts to clear"
+                            }
+                        )
+                    }
+                }
+            }
+
+            SettingsUiEvent.OnDeleteAllData -> {
+                viewModelScope.launch {
+                    contactRepository.deleteAllData()
+                    preferencesRepository.setHasSeededSampleData(true)
+                    _uiState.update {
+                        it.copy(userMessage = "All contacts and history deleted")
+                    }
                 }
             }
 
@@ -309,11 +448,26 @@ class SettingsViewModel(
                             workManager = workManager,
                             frequency = digestFreq,
                             preferredHour = event.hour,
-                            preferredMinute = event.minute
+                            preferredMinute = event.minute,
+                            preferredDayOfWeek = _uiState.value.checkInDigestWeekday
                         )
                     }
                     _uiState.update {
                         it.copy(userMessage = "Reminder delivery time updated")
+                    }
+                }
+            }
+
+            is SettingsUiEvent.OnSelectDefaultSnoozeDays -> {
+                val safeDays = if (event.days in listOf(1, 3, 7)) event.days else 3
+                contactRepository.setDefaultSnoozeDays(safeDays)
+                viewModelScope.launch {
+                    preferencesRepository.setDefaultSnoozeDays(safeDays)
+                    _uiState.update {
+                        it.copy(
+                            defaultSnoozeDays = safeDays,
+                            userMessage = "Default snooze set to ${safeDays}d"
+                        )
                     }
                 }
             }
@@ -327,7 +481,8 @@ class SettingsViewModel(
                             workManager = workManager,
                             frequency = event.frequency,
                             preferredHour = state.notificationHour,
-                            preferredMinute = state.notificationMinute
+                            preferredMinute = state.notificationMinute,
+                            preferredDayOfWeek = state.checkInDigestWeekday
                         )
                     }
                     _uiState.update {
@@ -338,6 +493,53 @@ class SettingsViewModel(
                                 CheckInDigestFrequency.WEEKLY -> "Weekly check-in digest enabled"
                                 CheckInDigestFrequency.BIWEEKLY -> "Biweekly check-in digest enabled"
                             }
+                        )
+                    }
+                }
+            }
+
+            is SettingsUiEvent.OnSelectCheckInDigestWeekday -> {
+                viewModelScope.launch {
+                    preferencesRepository.setCheckInDigestWeekday(event.weekday)
+                    val state = _uiState.value
+                    if (workManager != null && state.checkInDigestFrequency != CheckInDigestFrequency.OFF) {
+                        CheckInDigestScheduler.syncSchedule(
+                            workManager = workManager,
+                            frequency = state.checkInDigestFrequency,
+                            preferredHour = state.notificationHour,
+                            preferredMinute = state.notificationMinute,
+                            preferredDayOfWeek = event.weekday
+                        )
+                    }
+                    _uiState.update {
+                        it.copy(
+                            checkInDigestWeekday = event.weekday,
+                            userMessage = "Check-in digest day set"
+                        )
+                    }
+                }
+            }
+
+            is SettingsUiEvent.OnToggleSerendipityPrompts -> {
+                contactRepository.setSerendipityPromptsEnabled(event.enabled)
+                viewModelScope.launch {
+                    preferencesRepository.setSerendipityPromptsEnabled(event.enabled)
+                    _uiState.update {
+                        it.copy(
+                            serendipityPromptsEnabled = event.enabled,
+                            userMessage = if (event.enabled) "Serendipity prompts enabled" else "Serendipity prompts hidden"
+                        )
+                    }
+                }
+            }
+
+            is SettingsUiEvent.OnToggleHaptics -> {
+                viewModelScope.launch {
+                    preferencesRepository.setHapticsEnabled(event.enabled)
+                    _uiState.update {
+                        it.copy(
+                            hapticsEnabled = event.enabled,
+                            userMessage = if (event.enabled) "Tactile feedback enabled" else "Tactile feedback muted"
                         )
                     }
                 }

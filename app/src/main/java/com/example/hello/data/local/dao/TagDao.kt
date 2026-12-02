@@ -31,4 +31,7 @@ interface TagDao {
 
     @Query("DELETE FROM tags WHERE id = :id")
     suspend fun deleteTagById(id: String)
+
+    @Query("DELETE FROM tags")
+    suspend fun deleteAllTags()
 }

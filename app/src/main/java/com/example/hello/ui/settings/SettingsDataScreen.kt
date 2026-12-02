@@ -1,6 +1,5 @@
 package com.example.hello.ui.settings
 
-import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -16,26 +15,33 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.FileDownload
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import com.example.hello.ui.components.HelloToastDefaults
-import com.example.hello.ui.components.HelloToastHost
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.hello.platform.portability.RestoreMode
+import com.example.hello.ui.components.HelloAlertDialog
+import com.example.hello.ui.components.HelloIcons
+import com.example.hello.ui.components.HelloToastDefaults
+import com.example.hello.ui.components.HelloToastHost
+import com.example.hello.ui.components.TOAST_DURATION_INFORMATIONAL_MS
+import com.example.hello.ui.components.showHelloToast
 
 @Composable
 fun SettingsDataScreen(
@@ -44,34 +50,42 @@ fun SettingsDataScreen(
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
 
+    var showClearSampleConfirm by remember { mutableStateOf(false) }
+    var showDeleteAllConfirm by remember { mutableStateOf(false) }
+    var showReplaceAllConfirm by remember { mutableStateOf(false) }
+
     LaunchedEffect(uiState.userMessage) {
-        uiState.userMessage?.let { msg ->
-            snackbarHostState.showSnackbar(msg)
-            onEvent(SettingsUiEvent.OnDismissUserMessage)
-        }
+        val msg = uiState.userMessage ?: return@LaunchedEffect
+        onEvent(SettingsUiEvent.OnDismissUserMessage)
+        snackbarHostState.showHelloToast(
+            message = msg,
+            durationMs = TOAST_DURATION_INFORMATIONAL_MS
+        )
     }
 
-    LaunchedEffect(uiState.exportSharePayload) {
-        uiState.exportSharePayload?.let { payload ->
-            val sendIntent = Intent().apply {
-                action = Intent.ACTION_SEND
-                putExtra(Intent.EXTRA_TEXT, payload)
-                type = "text/plain"
-            }
-            val shareIntent = Intent.createChooser(sendIntent, "Export Hello Data")
-            context.startActivity(shareIntent)
-            onEvent(SettingsUiEvent.OnClearExportPayload)
-        }
-    }
-
-    val exportLauncher = rememberLauncherForActivityResult(
+    val exportBundleLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/zip")
     ) { uri ->
         if (uri != null) {
             onEvent(SettingsUiEvent.OnStartExportBundle(uri.toString()))
+        }
+    }
+
+    val backupSnapshotLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            onEvent(SettingsUiEvent.OnSaveBackupSnapshotToUri(uri.toString()))
+        }
+    }
+
+    val restoreSnapshotLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            onEvent(SettingsUiEvent.OnRestoreBackupFromUri(uri.toString()))
         }
     }
 
@@ -86,7 +100,7 @@ fun SettingsDataScreen(
         },
         topBar = {
             PixelStyleTopBar(
-                title = "Data & Storage",
+                title = "Data & Portability",
                 onNavigateBack = onNavigateBack,
                 modifier = Modifier.padding(
                     top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -107,34 +121,41 @@ fun SettingsDataScreen(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             item {
-                SettingsSubsection(title = "Local Storage") {
+                SettingsSubsection(title = "On-Device Database") {
                     Surface(
                         shape = shapeFor(0, 1),
                         color = MaterialTheme.colorScheme.surfaceContainer,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Column(
+                            modifier = Modifier.padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Storage,
+                                    imageVector = HelloIcons.Database,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(20.dp)
                                 )
                                 Text(
-                                    text = "SQLite & Portable Exports",
+                                    text = "Local SQLite Truth",
                                     style = MaterialTheme.typography.titleMedium,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                             }
-                            Text(
-                                text = "All data lives in local SQLite on your device. Export anytime into a ZIP with JSON, Markdown notes, and CSV files saved to a folder you choose.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                DbStatColumn(label = uiState.terminology.pluralTitle, count = uiState.databaseStats.contactsCount)
+                                DbStatColumn(label = "Encounters", count = uiState.databaseStats.encountersCount)
+                                DbStatColumn(label = "Reminders", count = uiState.databaseStats.upcomingRemindersCount)
+                                DbStatColumn(label = "Tags", count = uiState.databaseStats.tagsCount)
+                            }
                         }
                     }
                 }
@@ -142,52 +163,242 @@ fun SettingsDataScreen(
 
             item {
                 val totalExportItems = 3
-                SettingsSubsection(title = "Export & Backup Operations") {
+                SettingsSubsection(title = "Export & Backup") {
                     SettingsItem(
-                        title = "Export Multi-Format Bundle (.zip)",
-                        subtitle = "Packages JSON schemas, Obsidian notes, and CSV sheets",
+                        title = "Export Bundle (.zip)",
+                        subtitle = if (uiState.isExporting) {
+                            "Assembling JSON, Obsidian Markdown, and CSV..."
+                        } else {
+                            "Packages JSON schemas, Obsidian notes with frontmatter, and CSV sheets"
+                        },
                         shape = shapeFor(0, totalExportItems),
                         leadingIcon = {
-                            Icon(Icons.Rounded.FileDownload, null, tint = MaterialTheme.colorScheme.primary)
+                            if (uiState.isExporting) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    strokeWidth = 2.dp
+                                )
+                            } else {
+                                Icon(HelloIcons.Download, null, tint = MaterialTheme.colorScheme.primary)
+                            }
                         },
-                        onClick = { exportLauncher.launch("hello-export-${System.currentTimeMillis()}.zip") }
+                        onClick = {
+                            if (!uiState.isExporting) {
+                                exportBundleLauncher.launch("hello-export-${System.currentTimeMillis()}.zip")
+                            }
+                        }
                     )
 
                     SettingsItem(
-                        title = "Export Contacts as Markdown (.zip / text)",
-                        subtitle = "Clean Markdown notes with frontmatter for Obsidian/Logseq",
+                        title = "Save Backup Snapshot (.json)",
+                        subtitle = "Lossless full-fidelity JSON backup for restoring later",
                         shape = shapeFor(1, totalExportItems),
                         leadingIcon = {
-                            Icon(Icons.Rounded.FileDownload, null, tint = MaterialTheme.colorScheme.primary)
+                            Icon(HelloIcons.Download, null, tint = MaterialTheme.colorScheme.primary)
                         },
-                        onClick = { onEvent(SettingsUiEvent.OnExportMarkdownZip) }
+                        onClick = {
+                            backupSnapshotLauncher.launch("hello-backup-${System.currentTimeMillis()}.json")
+                        }
                     )
 
                     SettingsItem(
-                        title = "Export Backup (.json)",
-                        subtitle = "Single JSON snapshot for automated or external backup",
+                        title = "Restore Backup (.json)",
+                        subtitle = if (uiState.isRestoring) {
+                            "Restoring Backup Snapshot..."
+                        } else {
+                            "Import a Backup Snapshot in Merge or Replace All mode"
+                        },
                         shape = shapeFor(2, totalExportItems),
                         leadingIcon = {
-                            Icon(Icons.Rounded.FileDownload, null, tint = MaterialTheme.colorScheme.primary)
+                            if (uiState.isRestoring) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    strokeWidth = 2.dp
+                                )
+                            } else {
+                                Icon(HelloIcons.RotateCcw, null, tint = MaterialTheme.colorScheme.primary)
+                            }
                         },
-                        onClick = { onEvent(SettingsUiEvent.OnExportBackupJson) }
+                        onClick = {
+                            if (!uiState.isRestoring) {
+                                restoreSnapshotLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                            }
+                        }
                     )
                 }
             }
 
             item {
-                SettingsSubsection(title = "Local Cache Maintenance") {
+                SettingsSubsection(title = "Reset & Cleanup") {
                     SettingsItem(
-                        title = "Rebuild Cache from Markdown (<2s)",
-                        subtitle = "Reindexes FTS5 SQLite tables from disk state if needed",
-                        shape = shapeFor(0, 1),
+                        title = "Clear Sample Data",
+                        subtitle = "Remove pre-seeded sample contacts while keeping your own entries",
+                        shape = shapeFor(0, 2),
                         leadingIcon = {
-                            Icon(Icons.Rounded.Refresh, null, tint = MaterialTheme.colorScheme.primary)
+                            Icon(HelloIcons.RefreshCw, null, tint = MaterialTheme.colorScheme.primary)
                         },
-                        onClick = { onEvent(SettingsUiEvent.OnRebuildCache) }
+                        onClick = { showClearSampleConfirm = true }
+                    )
+
+                    SettingsItem(
+                        title = "Delete All Data",
+                        subtitle = "Permanently wipe all contacts, encounters, reminders, and tags on this device",
+                        shape = shapeFor(1, 2),
+                        leadingIcon = {
+                            Icon(HelloIcons.Trash2, null, tint = MaterialTheme.colorScheme.error)
+                        },
+                        onClick = { showDeleteAllConfirm = true }
                     )
                 }
             }
         }
+    }
+
+    val pendingSnapshot = uiState.pendingRestoreSnapshot
+    if (pendingSnapshot != null && !showReplaceAllConfirm) {
+        HelloAlertDialog(
+            onDismissRequest = { onEvent(SettingsUiEvent.OnDismissRestoreDialog) },
+            title = "Restore Backup Snapshot",
+            text = {
+                Text(
+                    "Found ${pendingSnapshot.contacts.size} contacts, ${pendingSnapshot.encounters.size} encounters, and ${pendingSnapshot.tags.size} tags. Choose how to apply this backup:"
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { onEvent(SettingsUiEvent.OnConfirmRestoreBackup(RestoreMode.MERGE)) },
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Text("Merge")
+                }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(
+                        onClick = { onEvent(SettingsUiEvent.OnDismissRestoreDialog) },
+                        shape = RoundedCornerShape(16.dp)
+                    ) {
+                        Text("Cancel")
+                    }
+                    TextButton(
+                        onClick = { showReplaceAllConfirm = true },
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                        shape = RoundedCornerShape(16.dp)
+                    ) {
+                        Text("Replace All")
+                    }
+                }
+            }
+        )
+    }
+
+    if (showReplaceAllConfirm && pendingSnapshot != null) {
+        HelloAlertDialog(
+            onDismissRequest = { showReplaceAllConfirm = false },
+            title = "Replace All Local Data?",
+            text = {
+                Text(
+                    "This will permanently delete your current local records before restoring ${pendingSnapshot.contacts.size} contacts from the Backup Snapshot. Your name and app preferences will be kept."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showReplaceAllConfirm = false
+                        onEvent(SettingsUiEvent.OnConfirmRestoreBackup(RestoreMode.REPLACE_ALL))
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Text("Replace All")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showReplaceAllConfirm = false },
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Text("Back")
+                }
+            }
+        )
+    }
+
+    if (showClearSampleConfirm) {
+        HelloAlertDialog(
+            onDismissRequest = { showClearSampleConfirm = false },
+            title = "Clear Sample Data?",
+            text = {
+                Text("Removes the pre-seeded sample contacts and their history. Contacts you added yourself will stay untouched.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showClearSampleConfirm = false
+                        onEvent(SettingsUiEvent.OnClearSampleData)
+                    },
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Text("Clear Sample Data")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showClearSampleConfirm = false },
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    if (showDeleteAllConfirm) {
+        HelloAlertDialog(
+            onDismissRequest = { showDeleteAllConfirm = false },
+            title = "Delete All Data?",
+            text = {
+                Text("This permanently deletes all contacts, encounters, reminders, and tags from SQLite on this device. Your name, theme, and schedule preferences will be kept.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDeleteAllConfirm = false
+                        onEvent(SettingsUiEvent.OnDeleteAllData)
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Text("Delete All")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showDeleteAllConfirm = false },
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun DbStatColumn(
+    label: String,
+    count: Int
+) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            text = "$count",
+            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
