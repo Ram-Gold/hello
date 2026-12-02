@@ -14,8 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -27,18 +25,52 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.hello.ui.components.HelloIcons
+import com.example.hello.ui.components.LocalReducedMotion
 import com.example.hello.ui.components.PullToActionState
 import com.example.hello.ui.haptics.LocalHelloHaptics
 import com.example.hello.ui.haptics.SemanticHapticType
 
 /**
+ * Pure visual metrics for [PullToActionArchiveHeader].
+ *
+ * Keeps the Archive icon upright while rotating the directional arrow from
+ * `0°` (down) to `180°` (up) across pull progress.
+ */
+data class PullToActionArchiveVisualState(
+    val alpha: Float,
+    val scale: Float,
+    val arrowRotationDeg: Float,
+    val label: String
+)
+
+fun computePullToActionArchiveVisualState(
+    progress: Float,
+    isTriggered: Boolean,
+    isReducedMotion: Boolean = false
+): PullToActionArchiveVisualState {
+    val clampedProgress = progress.coerceIn(0f, 1f)
+    return PullToActionArchiveVisualState(
+        alpha = (progress * 1.5f).coerceIn(0f, 1f),
+        scale = if (isReducedMotion) 1f else (0.75f + progress * 0.35f).coerceIn(0.75f, 1.15f),
+        arrowRotationDeg = if (isReducedMotion) {
+            if (isTriggered) 180f else 0f
+        } else {
+            clampedProgress * 180f
+        },
+        label = if (isTriggered) "Release for archive" else "Pull for archive"
+    )
+}
+
+/**
  * Scroll-driven reveal header displayed above the contacts list during overscroll.
  *
- * Scales and rotates the archive indicator dynamically based on pull progress.
- * Transitions state and triggers haptics when crossing the activation threshold.
+ * Keeps the Archive icon upright while dynamically rotating a directional pull arrow
+ * from down (`0°`) to up (`180°`) as pull progress approaches the release threshold.
  */
 @Composable
 fun PullToActionArchiveHeader(
@@ -57,8 +89,13 @@ fun PullToActionArchiveHeader(
     }
 
     val heightDp = with(density) { state.pullOffsetPx.toDp() }
-    val progress = state.progress
     val isTriggered = state.isTriggered
+    val isReducedMotion = LocalReducedMotion.current
+    val visualState = computePullToActionArchiveVisualState(
+        progress = state.progress,
+        isTriggered = isTriggered,
+        isReducedMotion = isReducedMotion
+    )
 
     Box(
         modifier = modifier
@@ -67,9 +104,11 @@ fun PullToActionArchiveHeader(
             .clipToBounds(),
         contentAlignment = Alignment.Center
     ) {
-        val alpha = (progress * 1.5f).coerceIn(0f, 1f)
-        val scale = (0.75f + progress * 0.35f).coerceIn(0.75f, 1.15f)
-        val rotation = progress * 180f
+        val iconTint = if (isTriggered) {
+            MaterialTheme.colorScheme.onPrimaryContainer
+        } else {
+            MaterialTheme.colorScheme.primary
+        }
 
         Surface(
             shape = RoundedCornerShape(20.dp),
@@ -80,9 +119,9 @@ fun PullToActionArchiveHeader(
             },
             modifier = Modifier
                 .graphicsLayer {
-                    this.alpha = alpha
-                    this.scaleX = scale
-                    this.scaleY = scale
+                    this.alpha = visualState.alpha
+                    this.scaleX = visualState.scale
+                    this.scaleY = visualState.scale
                 }
         ) {
             Row(
@@ -91,38 +130,44 @@ fun PullToActionArchiveHeader(
                 horizontalArrangement = Arrangement.Center
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Archive,
+                    imageVector = HelloIcons.Archive,
                     contentDescription = null,
-                    tint = if (isTriggered) {
-                        MaterialTheme.colorScheme.onPrimaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.primary
-                    },
+                    tint = iconTint,
                     modifier = Modifier
                         .size(18.dp)
-                        .graphicsLayer {
-                            rotationZ = rotation
-                        }
+                        .testTag("pull_archive_icon")
                 )
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(6.dp))
                 AnimatedContent(
-                    targetState = isTriggered,
+                    targetState = visualState.label,
                     transitionSpec = { fadeIn() togetherWith fadeOut() },
                     label = "PullToActionLabel"
-                ) { triggered ->
+                ) { labelText ->
                     Text(
-                        text = if (triggered) "Release for archive" else "Pull for archive",
+                        text = labelText,
                         style = MaterialTheme.typography.labelLarge.copy(
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 13.sp
                         ),
-                        color = if (triggered) {
+                        color = if (isTriggered) {
                             MaterialTheme.colorScheme.onPrimaryContainer
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         }
                     )
                 }
+                Spacer(modifier = Modifier.width(6.dp))
+                Icon(
+                    imageVector = HelloIcons.ArrowDown,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier
+                        .size(16.dp)
+                        .testTag("pull_archive_arrow")
+                        .graphicsLayer {
+                            rotationZ = visualState.arrowRotationDeg
+                        }
+                )
             }
         }
     }
