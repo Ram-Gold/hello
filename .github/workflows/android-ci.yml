@@ -1,0 +1,54 @@
+name: Android CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Accept Android SDK licenses
+        run: |
+          SDKMANAGER="$(command -v sdkmanager || find "${ANDROID_HOME:-/usr/local/lib/android/sdk}" -name sdkmanager -type f 2>/dev/null | head -n1)"
+          if [ -n "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          fi
+
+      - name: Architectural guardrails
+        run: |
+          if grep -rnE '(READ_CONTACTS|WRITE_CONTACTS|ACCESS_BACKGROUND_LOCATION)' app/src/main/; then
+            echo "ERROR: Forbidden Android permission found (AGENTS.md invariant #3)."
+            exit 1
+          fi
+          if grep -rnE '^import com\.example\.hello\.ui\.' app/src/main/java/com/example/hello/data/; then
+            echo "ERROR: Reverse UI import detected in data/ layer."
+            exit 1
+          fi
+          if awk '/QuickCaptureActivity/,/\/>/' app/src/main/AndroidManifest.xml | grep -q 'adjustNothing'; then
+            echo "ERROR: QuickCaptureActivity must not use adjustNothing."
+            exit 1
+          fi
+
+      - name: Run JVM unit tests
+        run: ./gradlew testDebugUnitTest
+
+      - name: Assemble debug APK
+        run: ./gradlew assembleDebug
+
+      - name: Run Android Lint (advisory until NewApi desugaring / baseline is configured)
+        continue-on-error: true
+        run: ./gradlew lintDebug

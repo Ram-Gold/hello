@@ -15,7 +15,7 @@ def get_connected_device():
     return "HYVOXWFQSOOFVW6L"
 
 DEVICE_ID = get_connected_device()
-PACKAGE_NAME = "com.example.hello"
+PACKAGE_NAME = os.environ.get("HELLO_PACKAGE_NAME", "io.github.ramgold.hello")
 
 # Target tab touch coordinates (screen: 720x1544, 320dpi)
 # Dock height: 1400..1490 (center Y = 1445)
@@ -95,7 +95,7 @@ def parse_gfxinfo(raw):
 
 def prepare_app():
     # Bring app to foreground and navigate to Home tab
-    run_adb(["shell", "am", "start", "-n", f"{PACKAGE_NAME}/.MainActivity"])
+    run_adb(["shell", "am", "start", "-n", f"{PACKAGE_NAME}/com.example.hello.MainActivity"])
     time.sleep(1.0)
     tap(X_HOME_SAFE, Y_COORD, delay=0.5)
 

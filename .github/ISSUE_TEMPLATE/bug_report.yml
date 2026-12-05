@@ -1,0 +1,46 @@
+name: Bug Report
+description: Report a crash, visual issue, or unexpected behavior in Hello.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for helping improve Hello. Please avoid sharing any private contact details in screenshots or logs.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: A clear description of the bug and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: How can we reproduce this?
+      placeholder: |
+        1. Open Hello...
+        2. Tap '+'...
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: app-version
+    attributes:
+      label: App version
+      description: Check Settings -> About Hello -> Hello.
+      placeholder: "e.g., 0.1.0-alpha.1"
+    validations:
+      required: true
+  - type: input
+    id: device-os
+    attributes:
+      label: Device & Android version
+      placeholder: "e.g., Pixel 8, Android 15"
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Screenshots, screen recordings, or relevant logs (optional).

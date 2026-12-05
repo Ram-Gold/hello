@@ -14,3 +14,13 @@
 .cxx
 local.properties
 .kotlin
+
+# Local knowledge graph cache
+graphify-out/
+
+# Release signing credentials & keystores (NEVER commit)
+keystore.properties
+release-keystore/
+*.jks
+*.keystore
+*.p12
