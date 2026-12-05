@@ -31,7 +31,7 @@ jobs:
       - name: Architectural guardrails
         run: |
           if grep -rnE '(READ_CONTACTS|WRITE_CONTACTS|ACCESS_BACKGROUND_LOCATION)' app/src/main/; then
-            echo "ERROR: Forbidden Android permission found (AGENTS.md invariant #3)."
+            echo "ERROR: Forbidden Android permission found (privacy invariant: never request contacts or background location)."
             exit 1
           fi
           if grep -rnE '^import com\.example\.hello\.ui\.' app/src/main/java/com/example/hello/data/; then
