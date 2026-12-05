@@ -29,15 +29,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.EventNote
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Group
-import androidx.compose.material.icons.rounded.LocationOn
-import androidx.compose.material.icons.rounded.Replay
-import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -62,15 +53,17 @@ import com.example.hello.domain.model.FollowUp
 import com.example.hello.domain.model.Place
 import com.example.hello.domain.model.formatWithOthersLabel
 import com.example.hello.ui.components.BirthdayInputUtils
+import com.example.hello.ui.theme.LocalIsDarkTheme
+import com.example.hello.ui.theme.UpcomingAlertBadgeTokens
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
+import com.example.hello.ui.components.HelloIcons
 
 private const val CONTENT_TYPE_SECTION_HEADER = "living_timeline_section_header"
-private const val CONTENT_TYPE_UPCOMING_BIRTHDAY = "living_timeline_upcoming_birthday"
 private const val CONTENT_TYPE_FUTURE_REMINDER = "living_timeline_future_reminder"
 private const val CONTENT_TYPE_TODAY_DIVIDER = "living_timeline_today_divider"
 private const val CONTENT_TYPE_EMPTY = "living_timeline_empty"
@@ -138,12 +131,12 @@ fun LazyListScope.livingTimelineItems(
                 Text(
                     text = "LIVING TIMELINE",
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.Medium,
                         letterSpacing = 1.sp
                     ),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                val encountersLabel = "$encountersCount ${if (encountersCount == 1) "encounter" else "encounters"} recorded"
+                val encountersLabel = "$encountersCount ${if (encountersCount == 1) "memory" else "memories"} saved"
                 val subtitle = if (reminders.isNotEmpty()) {
                     "$encountersLabel, ${reminders.size} upcoming"
                 } else {
@@ -158,33 +151,28 @@ fun LazyListScope.livingTimelineItems(
         }
     }
 
-    if (birthday != null && BirthdayInputUtils.isUpcomingWithinOneMonth(birthday, today)) {
-        item(key = "timeline_upcoming_birthday", contentType = CONTENT_TYPE_UPCOMING_BIRTHDAY) {
-            UpcomingBirthdayCard(
-                birthday = birthday,
-                today = today,
-                modifier = Modifier.padding(horizontal = 20.dp)
-            )
-        }
-    }
-
-    // Future Horizon: Active & Overdue Reminders on a dashed spine above TODAY divider
+    // Future Horizon: Active & Overdue Reminders (including Birthday Reminders within 30 days) on a dashed spine above TODAY divider
     if (reminders.isNotEmpty()) {
         items(
             items = reminders,
             key = { "timeline_reminder_${it.id}" },
             contentType = { CONTENT_TYPE_FUTURE_REMINDER }
         ) { reminder ->
-            val withOthersText = formatWithOthersLabel(
-                reminder.resolvedParticipantIds()
-                    .filterNot { it == currentContactId }
-                    .mapNotNull { contactNamesById[it] }
-            )
+            val withOthersText = if (reminder.isBirthday) {
+                null
+            } else {
+                formatWithOthersLabel(
+                    reminder.resolvedParticipantIds()
+                        .filterNot { it == currentContactId }
+                        .mapNotNull { contactNamesById[it] }
+                )
+            }
             FutureReminderNodeItem(
                 followUp = reminder,
                 today = today,
                 now = now,
                 zoneId = zoneId,
+                contactBirthday = birthday,
                 withOthersText = withOthersText,
                 onClick = { onReminderClick(reminder) },
                 onDoneClick = { onMarkReminderDone(reminder.id) },
@@ -298,7 +286,7 @@ private fun TodayTimelineDivider(
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall.copy(
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.Medium,
                 letterSpacing = 0.8.sp
             ),
             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -316,40 +304,57 @@ private fun FutureReminderNodeItem(
     today: LocalDate,
     now: Instant,
     zoneId: ZoneId,
+    contactBirthday: LocalDate? = null,
     withOthersText: String? = null,
     onClick: () -> Unit,
     onDoneClick: () -> Unit,
     onSnoozeClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isBirthday = followUp.isBirthday
     val localDateTime = followUp.dueAt.atZone(zoneId)
     val dueDate = localDateTime.toLocalDate()
-    val isOverdue = followUp.dueAt.isBefore(now)
+    val isOverdue = !isBirthday && followUp.dueAt.isBefore(now)
     val timeLabel = localDateTime.toLocalTime().format(TIME_OF_DAY_FORMATTER)
     val daysDiff = ChronoUnit.DAYS.between(today, dueDate)
-    val dueBadgeText = when {
-        isOverdue && daysDiff < 0L -> "Overdue (${-daysDiff}d ago)"
-        isOverdue -> "Overdue, $timeLabel"
-        daysDiff == 0L -> "Today, $timeLabel"
-        daysDiff == 1L -> "Tomorrow, $timeLabel"
-        daysDiff <= 7L -> "In $daysDiff days, $timeLabel"
-        else -> "${dueDate.format(MONTH_DAY_FORMATTER)}, $timeLabel"
+    val turningAge = if (isBirthday) FollowUp.computeTurningAge(contactBirthday, dueDate) else null
+    val dueBadgeText = if (isBirthday) {
+        when (daysDiff) {
+            0L -> "Birthday · Today!"
+            1L -> "Birthday · Tomorrow"
+            else -> "Birthday · In $daysDiff days"
+        }
+    } else {
+        when {
+            isOverdue && daysDiff < 0L -> "Overdue (${-daysDiff}d ago)"
+            isOverdue -> "Overdue, $timeLabel"
+            daysDiff == 0L -> "Today, $timeLabel"
+            daysDiff == 1L -> "Tomorrow, $timeLabel"
+            daysDiff <= 7L -> "In $daysDiff days, $timeLabel"
+            else -> "${dueDate.format(MONTH_DAY_FORMATTER)}, $timeLabel"
+        }
     }
 
+    val badgeTokens = UpcomingAlertBadgeTokens.forTheme(LocalIsDarkTheme.current)
     val spineColor = if (isOverdue) {
         MaterialTheme.colorScheme.error
     } else {
         MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
     }
     val cardBg = if (isOverdue) {
-        MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f)
+        MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f)
     } else {
-        MaterialTheme.colorScheme.surface
+        MaterialTheme.colorScheme.surfaceContainer
     }
-    val cardBorder = if (isOverdue) {
-        MaterialTheme.colorScheme.error.copy(alpha = 0.45f)
-    } else {
-        MaterialTheme.colorScheme.outlineVariant
+    val badgeBg = when {
+        isOverdue -> MaterialTheme.colorScheme.error
+        isBirthday -> badgeTokens.birthdayContainer
+        else -> MaterialTheme.colorScheme.surfaceContainerHigh
+    }
+    val badgeContentColor = when {
+        isOverdue -> MaterialTheme.colorScheme.onError
+        isBirthday -> badgeTokens.birthdayContent
+        else -> MaterialTheme.colorScheme.onSurface
     }
 
     Row(
@@ -381,7 +386,11 @@ private fun FutureReminderNodeItem(
                     .background(if (isOverdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.surface)
                     .border(
                         width = 2.dp,
-                        color = if (isOverdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                        color = when {
+                            isOverdue -> MaterialTheme.colorScheme.error
+                            isBirthday -> badgeTokens.birthdayContent
+                            else -> MaterialTheme.colorScheme.primary
+                        },
                         shape = CircleShape
                     )
             )
@@ -391,9 +400,8 @@ private fun FutureReminderNodeItem(
 
         Surface(
             onClick = onClick,
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(20.dp),
             color = cardBg,
-            border = BorderStroke(1.dp, cardBorder),
             modifier = Modifier
                 .weight(1f)
                 .padding(bottom = 10.dp)
@@ -401,9 +409,9 @@ private fun FutureReminderNodeItem(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 12.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+                    .padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Column(
                     modifier = Modifier.weight(1f),
@@ -411,22 +419,48 @@ private fun FutureReminderNodeItem(
                 ) {
                     Surface(
                         shape = RoundedCornerShape(6.dp),
-                        color = if (isOverdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.surfaceContainerHigh
+                        color = badgeBg
                     ) {
-                        Text(
-                            text = dueBadgeText,
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = if (isOverdue) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            if (isBirthday) {
+                                Icon(
+                                    imageVector = HelloIcons.Gift,
+                                    contentDescription = null,
+                                    tint = badgeContentColor,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                            }
+                            Text(
+                                text = dueBadgeText,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                                color = badgeContentColor
+                            )
+                        }
                     }
                     Text(
                         text = followUp.note.ifBlank { "Scheduled reminder" },
-                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
+                    if (isBirthday) {
+                        val bdayMeta = buildString {
+                            append(BirthdayInputUtils.formatAbbreviatedMonthDay(dueDate))
+                            if (turningAge != null) {
+                                append(" · Turning $turningAge")
+                            }
+                        }
+                        Text(
+                            text = bdayMeta,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     if (!withOthersText.isNullOrBlank()) {
                         WithOthersChip(label = withOthersText)
                     }
@@ -435,25 +469,32 @@ private fun FutureReminderNodeItem(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         modifier = Modifier
-                            .size(30.dp)
+                            .size(48.dp)
                             .clip(CircleShape)
-                            .border(1.5.dp, MaterialTheme.colorScheme.onSurfaceVariant, CircleShape)
                             .clickable(onClick = onDoneClick),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Check,
-                            contentDescription = "Mark reminder done",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(CircleShape)
+                                .border(1.5.dp, MaterialTheme.colorScheme.onSurfaceVariant, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = HelloIcons.Check,
+                                contentDescription = "Mark reminder done",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
                     }
                     IconButton(
                         onClick = onSnoozeClick,
-                        modifier = Modifier.size(34.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Schedule,
+                            imageVector = HelloIcons.Clock,
                             contentDescription = "Snooze 3 days",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp)
@@ -461,44 +502,6 @@ private fun FutureReminderNodeItem(
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun UpcomingBirthdayCard(
-    birthday: LocalDate,
-    today: LocalDate = LocalDate.now(),
-    modifier: Modifier = Modifier
-) {
-    val nextBday = BirthdayInputUtils.nextAnnualBirthday(birthday, today)
-    val daysUntil = ChronoUnit.DAYS.between(today, nextBday)
-    val monthDayLabel = BirthdayInputUtils.formatAbbreviatedMonthDay(nextBday)
-    val countdownLabel = BirthdayInputUtils.formatBirthdayCountdown(daysUntil)
-
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(bottom = 16.dp)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Text(
-                text = "Birthday on $monthDayLabel",
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = countdownLabel,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.primary
-            )
         }
     }
 }
@@ -519,7 +522,7 @@ private fun WithOthersChip(
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Icon(
-                imageVector = Icons.Rounded.Group,
+                imageVector = HelloIcons.Users,
                 contentDescription = null,
                 tint = contentColor,
                 modifier = Modifier.size(12.dp)
@@ -666,7 +669,7 @@ private fun TimelineNodeItem(
                     ) {
                         if (isSelected) {
                             Icon(
-                                imageVector = Icons.Rounded.Check,
+                                imageVector = HelloIcons.Check,
                                 contentDescription = "Selected",
                                 tint = MaterialTheme.colorScheme.onErrorContainer,
                                 modifier = Modifier.size(16.dp)
@@ -674,7 +677,7 @@ private fun TimelineNodeItem(
                         }
                         Text(
                             text = dateText,
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
                             color = contentColor
                         )
                     }
@@ -689,7 +692,7 @@ private fun TimelineNodeItem(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.LocationOn,
+                                    imageVector = HelloIcons.MapPin,
                                     contentDescription = null,
                                     tint = if (isSelected) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(12.dp)
@@ -745,8 +748,8 @@ private fun EmptyTimelineCard(
             )
             Spacer(modifier = Modifier.height(14.dp))
             Text(
-                text = "No encounters logged yet",
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                text = "No memories yet",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.onSurface
             )
             Spacer(modifier = Modifier.height(4.dp))
@@ -845,12 +848,23 @@ private fun CompletedReminderNodeItem(
                 ) {
                     Text(
                         text = dateText,
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
                         color = MaterialTheme.colorScheme.onSurface
                     )
+                    val badgeTokens = UpcomingAlertBadgeTokens.forTheme(LocalIsDarkTheme.current)
+                    val completedBadgeContainer = if (followUp.isBirthday) {
+                        badgeTokens.birthdayContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHigh
+                    }
+                    val completedBadgeContent = if (followUp.isBirthday) {
+                        badgeTokens.birthdayContent
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh
+                        color = completedBadgeContainer
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -858,15 +872,15 @@ private fun CompletedReminderNodeItem(
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.CheckCircle,
+                                imageVector = if (followUp.isBirthday) HelloIcons.Gift else HelloIcons.CheckCircle,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                tint = completedBadgeContent,
                                 modifier = Modifier.size(13.dp)
                             )
                             Text(
-                                text = "Completed",
+                                text = if (followUp.isBirthday) "Birthday" else "Completed",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = completedBadgeContent
                             )
                         }
                     }
@@ -902,7 +916,7 @@ private fun CompletedReminderNodeItem(
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Replay,
+                                imageVector = HelloIcons.RotateCcw,
                                 contentDescription = "Reopen reminder",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(13.dp)

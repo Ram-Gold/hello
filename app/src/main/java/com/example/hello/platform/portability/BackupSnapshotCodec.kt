@@ -57,6 +57,7 @@ object BackupSnapshotCodec {
             append("      \"lastMetAt\": ${quoteJson(c.lastMetAt?.toString())},\n")
             append("      \"meetCount\": ${c.meetCount},\n")
             append("      \"isArchived\": ${c.isArchived},\n")
+            append("      \"isFavorite\": ${c.isFavorite},\n")
             val customEntries = c.customProperties.entries.joinToString(", ") { (k, v) ->
                 "${quoteJson(k)}: ${quoteJson(v)}"
             }
@@ -147,6 +148,7 @@ object BackupSnapshotCodec {
                 lastMetAt = obj.optionalString("lastMetAt")?.let { Instant.parse(it) },
                 meetCount = (obj["meetCount"] as? Number)?.toInt() ?: 1,
                 isArchived = obj.optionalBoolean("isArchived", false),
+                isFavorite = obj.optionalBoolean("isFavorite", false),
                 customProperties = obj.stringMap("customProperties")
             )
         }

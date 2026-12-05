@@ -170,8 +170,8 @@ class HomeViewModel(
             is HomeUiEvent.OnSpeedDialAction -> {
                 _uiState.update { state ->
                     val actionMessage = when (event.action) {
-                        SpeedDialAction.NEW_CONTACT -> "Quick Add Contact"
-                        SpeedDialAction.LOG_ENCOUNTER -> "Log Encounter"
+                        SpeedDialAction.NEW_CONTACT -> "Add Contact"
+                        SpeedDialAction.LOG_ENCOUNTER -> "Add Memory"
                     }
                     state.copy(
                         selectedNavTab = HomeNavTab.HOME,

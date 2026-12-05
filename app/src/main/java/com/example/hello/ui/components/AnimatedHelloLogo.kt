@@ -18,6 +18,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -76,7 +77,13 @@ fun helloMarkTotalDurationMs(
     mode: HelloMarkAnimationMode,
     isReducedMotion: Boolean
 ): Int {
-    if (isReducedMotion) return MotionTokens.HelloMarkMotion.REDUCED_MOTION_FADE_MS
+    if (isReducedMotion) {
+        return when (mode) {
+            HelloMarkAnimationMode.LAUNCH -> MotionTokens.HelloMarkMotion.LAUNCH_REDUCED_MOTION_HOLD_MS
+            HelloMarkAnimationMode.WELCOME,
+            HelloMarkAnimationMode.SAVED -> MotionTokens.HelloMarkMotion.REDUCED_MOTION_FADE_MS
+        }
+    }
     return when (mode) {
         HelloMarkAnimationMode.LAUNCH -> MotionTokens.HelloMarkMotion.LAUNCH_TOTAL_DURATION_MS
         HelloMarkAnimationMode.WELCOME -> MotionTokens.HelloMarkMotion.WELCOME_TOTAL_DURATION_MS
@@ -85,20 +92,23 @@ fun helloMarkTotalDurationMs(
 }
 
 /**
- * Pure gating rule deciding whether the cold-start App Launch overlay should play (ADR-0041).
- * Skips when already played in this process, on first-run onboarding (which plays Welcome next),
- * on notification deep-links, or under Reduced Motion.
+ * Pure gating rule deciding whether the Compose App Launch overlay fallback should play (ADR-0041).
+ * On Android 12+ (`usesNativeAnimatedSplash = true`), the native system `AnimatedVectorDrawable`
+ * handles launch motion in SystemUI so the Compose overlay is skipped completely.
+ * On API 24–30, runs on every fresh MainActivity launch (including under Reduced Motion as a brief
+ * static fade), skipping only when already consumed for this Activity instance (e.g. config change),
+ * on first-run onboarding (which plays Welcome next), or on notification deep-links.
  */
 fun shouldPlayLaunchMarkAnimation(
-    hasPlayedInProcess: Boolean,
+    hasPlayedForLaunch: Boolean,
     hasCompletedOnboarding: Boolean,
     hasInitialDeepLink: Boolean,
-    isReducedMotion: Boolean
+    usesNativeAnimatedSplash: Boolean = false
 ): Boolean {
-    return !hasPlayedInProcess &&
+    return !usesNativeAnimatedSplash &&
+        !hasPlayedForLaunch &&
         hasCompletedOnboarding &&
-        !hasInitialDeepLink &&
-        !isReducedMotion
+        !hasInitialDeepLink
 }
 
 /**
@@ -115,6 +125,19 @@ fun computeHelloMarkTimelineFrame(
     val t = elapsedMs.coerceAtLeast(0f)
 
     if (isReducedMotion) {
+        if (mode == HelloMarkAnimationMode.LAUNCH) {
+            // Badge is already visible from the system splash; show complete static mark with zero flicker
+            return HelloMarkTimelineFrame(
+                bandAlpha = 1f,
+                bandOffsetYUnits = 0f,
+                outlineProgress = 1f,
+                outlineAlpha = 1f,
+                squiggleProgress = 1f,
+                squiggleAlpha = 1f,
+                letterProgress = ZERO_LETTERS,
+                letterAlpha = ZERO_LETTERS
+            )
+        }
         val fadeProgress = (t / tokens.REDUCED_MOTION_FADE_MS.toFloat()).coerceIn(0f, 1f)
         val hasLetters = mode == HelloMarkAnimationMode.WELCOME
         return HelloMarkTimelineFrame(
@@ -145,15 +168,13 @@ fun computeHelloMarkTimelineFrame(
         }
 
         HelloMarkAnimationMode.LAUNCH -> {
-            val bandRaw = rawSegmentProgress(t, tokens.LAUNCH_BAND_DELAY_MS, tokens.LAUNCH_BAND_DURATION_MS)
-            val bandEased = easing(bandRaw)
-            val outRaw = rawSegmentProgress(t, tokens.LAUNCH_OUTLINE_DELAY_MS, tokens.LAUNCH_OUTLINE_DURATION_MS)
+            // Band and outline are already present from Theme.Hello.Splash; write the squiggle across seamlessly
             val sqRaw = rawSegmentProgress(t, tokens.LAUNCH_SQUIGGLE_DELAY_MS, tokens.LAUNCH_SQUIGGLE_DURATION_MS)
             HelloMarkTimelineFrame(
-                bandAlpha = bandEased,
-                bandOffsetYUnits = -tokens.BAND_DROP_OFFSET_Y_UNITS * (1f - bandEased),
-                outlineProgress = easing(outRaw),
-                outlineAlpha = strokeRampAlpha(outRaw),
+                bandAlpha = 1f,
+                bandOffsetYUnits = 0f,
+                outlineProgress = 1f,
+                outlineAlpha = 1f,
                 squiggleProgress = easing(sqRaw),
                 squiggleAlpha = strokeRampAlpha(sqRaw),
                 letterProgress = ZERO_LETTERS,
@@ -342,6 +363,12 @@ fun AnimatedHelloMark(
     LaunchedEffect(mode, playKey, isReducedMotion) {
         val totalMs = helloMarkTotalDurationMs(mode = mode, isReducedMotion = isReducedMotion)
         elapsedMs.snapTo(0f)
+        if (mode == HelloMarkAnimationMode.LAUNCH) {
+            // Wait for the handoff frame and post-splash presentation frame to settle so cold-start
+            // composition work does not consume wall-clock animation time before the overlay is visible.
+            withFrameNanos { }
+            withFrameNanos { }
+        }
         if (totalMs > 0) {
             elapsedMs.animateTo(
                 targetValue = totalMs.toFloat(),

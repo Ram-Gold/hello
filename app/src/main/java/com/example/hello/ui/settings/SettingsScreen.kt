@@ -139,8 +139,8 @@ fun SettingsScreen(
 
                         val tagColors = remember(isDark) { settingsBadgeColors("Sage", isDark) }
                         ExpressiveNavigationItem(
-                            title = "Directory & Tags",
-                            subtitle = "${uiState.terminology.pluralTitle}, ${uiState.tags.size} active tags",
+                            title = "People & Tags",
+                            subtitle = "${uiState.terminology.pluralTitle}, ${uiState.tags.size} tags",
                             icon = HelloIcons.Tag,
                             colors = tagColors,
                             onClick = onNavigateToTags,
@@ -163,8 +163,8 @@ fun SettingsScreen(
                         val flowColors = remember(isDark) { settingsBadgeColors("Amber", isDark) }
                         val activePresetName = uiState.flowPresets.firstOrNull { it.id == uiState.activeFlowPresetId }?.name ?: "Default"
                         ExpressiveNavigationItem(
-                            title = "Capture Flow",
-                            subtitle = "$activePresetName, Quick Add buttons",
+                            title = "Quick Add",
+                            subtitle = "$activePresetName preset, quick fields",
                             icon = HelloIcons.Zap,
                             colors = flowColors,
                             onClick = onNavigateToFlows,
@@ -174,7 +174,7 @@ fun SettingsScreen(
                 }
 
                 item {
-                    SettingsSubsection(title = "Schedule & Feel") {
+                    SettingsSubsection(title = "Reminders & Style") {
                         val prefColors = remember(isDark) { settingsBadgeColors("Rose", isDark) }
                         val formattedTime = formatReminderTime(
                             context,
@@ -182,7 +182,7 @@ fun SettingsScreen(
                             uiState.notificationMinute
                         )
                         ExpressiveNavigationItem(
-                            title = "Notifications & Schedule",
+                            title = "Notifications",
                             subtitle = "Reminders at $formattedTime, ${uiState.defaultSnoozeDays}d snooze",
                             icon = HelloIcons.Bell,
                             colors = prefColors,
@@ -194,7 +194,7 @@ fun SettingsScreen(
                         val motionSubtitle = if (uiState.reduceAnimations) "Reduced motion" else "Standard motion"
                         val hapticsSubtitle = if (uiState.hapticsEnabled) "Haptics on" else "Haptics muted"
                         ExpressiveNavigationItem(
-                            title = "Appearance & Feel",
+                            title = "Appearance",
                             subtitle = "${uiState.themeMode.title}, $motionSubtitle, $hapticsSubtitle",
                             icon = HelloIcons.Droplet,
                             colors = appColors,
@@ -208,8 +208,8 @@ fun SettingsScreen(
                     SettingsSubsection(title = "Data & About") {
                         val dataColors = remember(isDark) { settingsBadgeColors("Sky", isDark) }
                         ExpressiveNavigationItem(
-                            title = "Data & Portability",
-                            subtitle = "${uiState.databaseStats.contactsCount} ${uiState.terminology.pluralTitle.lowercase()}, export bundles & backups",
+                            title = "Backup & Data",
+                            subtitle = "${uiState.databaseStats.contactsCount} ${uiState.terminology.pluralTitle.lowercase()}, exports & backups",
                             icon = HelloIcons.Database,
                             colors = dataColors,
                             onClick = onNavigateToData,

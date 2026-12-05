@@ -104,16 +104,16 @@ fun SettingsAboutScreen(
                         context.packageManager.getPackageInfo(context.packageName, 0).versionName
                     }.getOrNull() ?: "1.0"
                 }
-                SettingsSubsection(title = "Application") {
+                SettingsSubsection(title = "App") {
                     SettingsItem(
-                        title = "Hello Personal CRM",
-                        subtitle = "v$versionName, Native Kotlin & Jetpack Compose",
+                        title = "Hello",
+                        subtitle = "Version $versionName",
                         shape = shapeFor(0, 3),
                         onClick = null
                     )
                     SettingsItem(
-                        title = "Replay Onboarding",
-                        subtitle = "Walk through welcome, appearance, week start, and setup again",
+                        title = "Replay Intro",
+                        subtitle = "Walk through the welcome, theme, week start, and setup screens again",
                         shape = shapeFor(1, 3),
                         leadingIcon = {
                             Icon(HelloIcons.RotateCcw, null, tint = MaterialTheme.colorScheme.primary)
@@ -129,7 +129,7 @@ fun SettingsAboutScreen(
                     )
                     SettingsItem(
                         title = "Open-Source Licenses",
-                        subtitle = "Third-party libraries and bundled typefaces",
+                        subtitle = "Third-party libraries and bundled fonts",
                         shape = shapeFor(2, 3),
                         leadingIcon = {
                             Icon(HelloIcons.FileText, null, tint = MaterialTheme.colorScheme.primary)
@@ -148,10 +148,10 @@ fun SettingsAboutScreen(
 
             item {
                 val totalInvariants = 5
-                SettingsSubsection(title = "Principles") {
+                SettingsSubsection(title = "How Hello Works") {
                     SettingsItem(
-                        title = "1. Zero Backend, Zero Accounts",
-                        subtitle = "No remote servers, no cloud accounts, and no telemetry. Everything stays on your device.",
+                        title = "1. Private & Offline",
+                        subtitle = "No accounts, no cloud sync, and no tracking. Everything stays on your device.",
                         shape = shapeFor(0, totalInvariants),
                         leadingIcon = {
                             Icon(HelloIcons.Lock, null, tint = MaterialTheme.colorScheme.primary)
@@ -160,8 +160,8 @@ fun SettingsAboutScreen(
                     )
 
                     SettingsItem(
-                        title = "2. Local SQLite & Portable Exports",
-                        subtitle = "Stored in local SQLite (Room + FTS5). Export your data anytime as JSON, Markdown, or CSV.",
+                        title = "2. Your Data, Always Portable",
+                        subtitle = "Stored locally on your phone. Export or back up your data anytime as JSON, Markdown, or CSV.",
                         shape = shapeFor(1, totalInvariants),
                         leadingIcon = {
                             Icon(HelloIcons.Shield, null, tint = MaterialTheme.colorScheme.primary)
@@ -170,8 +170,8 @@ fun SettingsAboutScreen(
                     )
 
                     SettingsItem(
-                        title = "3. Fast Startup (<50ms Cold Start)",
-                        subtitle = "Lean capture screen with no main-thread disk I/O during launch.",
+                        title = "3. Instant Quick Add",
+                        subtitle = "Built to open right away so you can jot down a memory in seconds.",
                         shape = shapeFor(2, totalInvariants),
                         leadingIcon = {
                             Icon(HelloIcons.Zap, null, tint = MaterialTheme.colorScheme.primary)
@@ -180,8 +180,8 @@ fun SettingsAboutScreen(
                     )
 
                     SettingsItem(
-                        title = "4. Strict Permission Discipline",
-                        subtitle = "Never reads your phone contacts. Location is foreground-only when logging a meeting.",
+                        title = "4. Minimal Permissions",
+                        subtitle = "Never reads your phone contacts. Location is only used when you choose to add a place.",
                         shape = shapeFor(3, totalInvariants),
                         leadingIcon = {
                             Icon(HelloIcons.Lock, null, tint = MaterialTheme.colorScheme.primary)
@@ -190,8 +190,8 @@ fun SettingsAboutScreen(
                     )
 
                     SettingsItem(
-                        title = "5. Opt-In Online Avatar Illustrations",
-                        subtitle = "Avatar Playground fetches anonymous DiceBear Notionist SVGs only while you edit an avatar, with zero personal data sent.",
+                        title = "5. Optional Illustrated Avatars",
+                        subtitle = "The Avatar Editor fetches monochrome illustrations only while you edit an avatar, with no personal data sent.",
                         shape = shapeFor(4, totalInvariants),
                         leadingIcon = {
                             Icon(HelloIcons.User, null, tint = MaterialTheme.colorScheme.primary)

@@ -19,9 +19,12 @@ import androidx.compose.ui.unit.IntSize
  * for zero-allocation execution on low-end devices.
  */
 object MotionTokens {
-    // 1. Floating Dock Sliding Indicator Pill fallback spring tokens
+    // 1. Floating Dock Sliding Indicator Pill spring tokens (ADR-0044: calm underdamped interactive spring)
     const val PILL_SPRING_DAMPING = Spring.DampingRatioNoBouncy
     const val PILL_SPRING_STIFFNESS = 500f
+    const val DOCK_INTERACTIVE_SPRING_DAMPING = 0.84f
+    const val DOCK_INTERACTIVE_SPRING_STIFFNESS = 360f
+    const val DOCK_INTERACTIVE_SPRING_VISIBILITY_THRESHOLD = 0.001f
 
     // 2. PixelPlayer Bottom-Nav Root Transition (Home <-> Relationship Terminology tab)
     // Base duration for bottom-nav switches at 1x (at 0.5x system scale = ~190ms).
@@ -43,10 +46,10 @@ object MotionTokens {
     const val SCRIM_FADE_IN_DURATION_MS = 180
     const val SCRIM_FADE_OUT_DURATION_MS = 140
 
-    // 4. Interactive Shortcut Badge Press Feedback ("X contacts ->", "<- Home")
-    const val BADGE_PRESS_SPRING_DAMPING = Spring.DampingRatioMediumBouncy
-    const val BADGE_PRESS_SPRING_STIFFNESS = Spring.StiffnessLow
-    const val BADGE_PRESSED_SCALE = 0.88f
+    // 4. Interactive Shortcut Badge Press Feedback (.agents/DESIGN.md: 0.96f press confirmation)
+    const val BADGE_PRESS_SPRING_DAMPING = Spring.DampingRatioNoBouncy
+    const val BADGE_PRESS_SPRING_STIFFNESS = Spring.StiffnessMedium
+    const val BADGE_PRESSED_SCALE = 0.96f
 
     // 5. Synchronized Tab & Root Screen Transition Duration (380ms MD3 Expressive)
     const val TAB_TRANSITION_DURATION_MS = BOTTOM_NAV_TRANSITION_DURATION
@@ -97,16 +100,13 @@ object MotionTokens {
      * Timing and choreography tokens for Hello Mark Motion ("Writing it down", ADR-0041).
      */
     object HelloMarkMotion {
-        // App launch (0.65 s mark-only)
-        const val LAUNCH_BAND_DELAY_MS = 0
-        const val LAUNCH_BAND_DURATION_MS = 160
-        const val LAUNCH_OUTLINE_DELAY_MS = 100
-        const val LAUNCH_OUTLINE_DURATION_MS = 280
-        const val LAUNCH_SQUIGGLE_DELAY_MS = 260
-        const val LAUNCH_SQUIGGLE_DURATION_MS = 420
+        // App launch (badge already present from system splash; squiggle writes across + hold + fade out)
+        const val LAUNCH_SQUIGGLE_DELAY_MS = 0
+        const val LAUNCH_SQUIGGLE_DURATION_MS = 480
         const val LAUNCH_TOTAL_DURATION_MS = LAUNCH_SQUIGGLE_DELAY_MS + LAUNCH_SQUIGGLE_DURATION_MS
-        const val LAUNCH_HOLD_MS = 120
-        const val LAUNCH_EXIT_FADE_MS = 150
+        const val LAUNCH_HOLD_MS = 140
+        const val LAUNCH_REDUCED_MOTION_HOLD_MS = 180
+        const val LAUNCH_EXIT_FADE_MS = 220
 
         // Welcome / About Hello (1.9 s horizontal mark + "hello" wordmark)
         const val WELCOME_BAND_DELAY_MS = 0
@@ -182,6 +182,16 @@ object MotionTokens {
     fun dockPillProgressSpring(): SpringSpec<Float> = spring(
         dampingRatio = PILL_SPRING_DAMPING,
         stiffness = PILL_SPRING_STIFFNESS
+    )
+
+    /**
+     * Interruptible spring scoped to the Floating Bottom Dock selection pill (tap transitions and
+     * drag velocity handoff; full-screen WarmRootTabsHost slides remain on M3 Emphasized tween).
+     */
+    fun dockInteractiveSpring(): SpringSpec<Float> = spring(
+        dampingRatio = DOCK_INTERACTIVE_SPRING_DAMPING,
+        stiffness = DOCK_INTERACTIVE_SPRING_STIFFNESS,
+        visibilityThreshold = DOCK_INTERACTIVE_SPRING_VISIBILITY_THRESHOLD
     )
 
     fun dockPillSpring(): SpringSpec<Dp> = spring(

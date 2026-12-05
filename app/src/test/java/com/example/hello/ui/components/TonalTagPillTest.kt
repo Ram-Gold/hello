@@ -13,6 +13,7 @@ class TonalTagPillTest {
     @Test
     fun `TagPillDefaults enforces uniform 28dp height 2 to 1 padding and pill to 8dp squircle shapes`() {
         assertEquals(28.dp, TagPillDefaults.Height)
+        assertEquals(48.dp, TagPillDefaults.MinTouchTargetHeight)
         assertEquals(12.dp, TagPillDefaults.HorizontalPadding)
         assertEquals(6.dp, TagPillDefaults.VerticalPadding)
         assertEquals(2f, TagPillDefaults.HorizontalPadding / TagPillDefaults.VerticalPadding, 0.001f)
@@ -20,6 +21,12 @@ class TonalTagPillTest {
         assertEquals(CircleShape, TagPillDefaults.UnselectedShape)
         assertEquals(RoundedCornerShape(8.dp), TagPillDefaults.SelectedShape)
         assertEquals(8.dp, TagPillDefaults.PillSpacing)
+    }
+
+    @Test
+    fun `layoutHeight uses 48dp for single-row bars and 28dp for wrapped FlowRow grids`() {
+        assertEquals(48.dp, TagPillDefaults.layoutHeight(enforceMinTouchTarget = true))
+        assertEquals(28.dp, TagPillDefaults.layoutHeight(enforceMinTouchTarget = false))
     }
 
     @Test

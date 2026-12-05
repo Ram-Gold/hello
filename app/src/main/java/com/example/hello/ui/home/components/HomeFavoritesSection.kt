@@ -13,8 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -29,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.hello.domain.model.ContactSummary
 import com.example.hello.ui.settings.shapeFor
+import com.example.hello.ui.components.HelloIcons
 
 @Composable
 fun HomeFavoritesSection(
@@ -52,7 +51,7 @@ fun HomeFavoritesSection(
             Text(
                 text = "Favorites",
                 style = MaterialTheme.typography.titleMedium.copy(
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                     letterSpacing = 0.5.sp
                 ),
                 color = MaterialTheme.colorScheme.onSurface
@@ -118,7 +117,7 @@ fun HomeFavoritesSection(
                         )
 
                         Icon(
-                            imageVector = Icons.Rounded.ChevronRight,
+                            imageVector = HelloIcons.ChevronRight,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
                             modifier = Modifier.size(20.dp)

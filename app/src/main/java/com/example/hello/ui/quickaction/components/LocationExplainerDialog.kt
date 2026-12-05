@@ -12,8 +12,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -29,6 +27,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import com.example.hello.ui.components.HelloIcons
 
 @Composable
 fun LocationExplainerDialog(
@@ -62,7 +61,7 @@ fun LocationExplainerDialog(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.LocationOn,
+                        imageVector = HelloIcons.MapPin,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(28.dp)
@@ -73,7 +72,7 @@ fun LocationExplainerDialog(
 
                 Text(
                     text = "Remember Where You Met",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.onSurface,
                     textAlign = TextAlign.Center
                 )
@@ -81,7 +80,7 @@ fun LocationExplainerDialog(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 Text(
-                    text = "Hello captures your location strictly at the instant you log an encounter to suggest nearby places. Your coordinates stay 100% on your device and are never uploaded anywhere.",
+                    text = "Hello captures your location only when you add a memory to suggest nearby places. Your coordinates stay on your device and are never uploaded anywhere.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
@@ -116,7 +115,7 @@ fun LocationExplainerDialog(
                     ) {
                         Text(
                             text = "Allow",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium)
                         )
                     }
                 }

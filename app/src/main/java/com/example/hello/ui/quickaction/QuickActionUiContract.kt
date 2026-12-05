@@ -45,6 +45,29 @@ enum class FlowAStep(val stepNumber: Int, val totalSteps: Int = 6, val title: St
     NOTE_AND_FOLLOW_UP(6, 6, "Quick Note & Follow-Up")
 }
 
+sealed interface QuickCaptureUndoRecord {
+    data class AddedContact(
+        val contactId: String,
+        val contactName: String
+    ) : QuickCaptureUndoRecord
+
+    data class LoggedEncounter(
+        val encounterId: String,
+        val participantLabel: String,
+        val followUpId: String? = null,
+        val participantContactIds: List<String> = emptyList()
+    ) : QuickCaptureUndoRecord
+}
+
+/**
+ * Returns the target Contact ID when this save receipt unambiguously refers to a single Contact,
+ * or null for multi-Contact Encounters.
+ */
+fun QuickCaptureUndoRecord.singleTargetContactId(): String? = when (this) {
+    is QuickCaptureUndoRecord.AddedContact -> contactId.takeIf { it.isNotBlank() }
+    is QuickCaptureUndoRecord.LoggedEncounter -> participantContactIds.singleOrNull()?.takeIf { it.isNotBlank() }
+}
+
 data class QuickActionUiState(
     val isOpen: Boolean = false,
     val currentMode: QuickActionMode = QuickActionMode.CHOICE,
@@ -102,11 +125,15 @@ data class QuickActionUiState(
     val capturedLatitude: Double? = null,
     val capturedLongitude: Double? = null,
     val capturedLocationLabel: String? = null,
-    // Feedback message
-    val userMessage: String? = null
+    // Feedback message & one-shot undo receipt for the most recent save
+    val userMessage: String? = null,
+    val lastUndoRecord: QuickCaptureUndoRecord? = null
 ) {
     val currentComponent: CaptureComponent?
         get() = activeFlowPreset?.activeComponents?.getOrNull(currentStepIndex)
+
+    val hasOpenSubOverlay: Boolean
+        get() = isCustomizeQuickAddOpen || isPlusPopoverOpen || activeDetailTray != null
 }
 
 sealed interface QuickActionUiEvent {
@@ -172,6 +199,7 @@ sealed interface QuickActionUiEvent {
     data class OnTogglePinDetailKey(val key: QuickCaptureDetailKey) : QuickActionUiEvent
     data class OnSelectFlowPreset(val presetId: String) : QuickActionUiEvent
     data class OnClearDetailKey(val key: QuickCaptureDetailKey) : QuickActionUiEvent
+    data object OnDismissTopOverlay : QuickActionUiEvent
     data object OnSwitchComposerMode : QuickActionUiEvent
 
     // Foreground Location Explainer Events

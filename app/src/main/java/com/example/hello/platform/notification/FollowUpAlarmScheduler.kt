@@ -11,8 +11,11 @@ import android.util.Log
 import com.example.hello.data.local.HelloDatabase
 import com.example.hello.data.local.entity.toDomain
 import com.example.hello.domain.model.FollowUp
+import com.example.hello.domain.model.FollowUpKind
 import com.example.hello.domain.model.formatParticipantNames
 import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 
 /**
  * Manages scheduling and cancelling local alarms for FollowUp reminders (ADR-0037).
@@ -170,6 +173,8 @@ class FollowUpAlarmScheduler(private val context: Context) {
                 .associateBy { it.id }
 
             val nowMillis = System.currentTimeMillis()
+            val zoneId = ZoneId.systemDefault()
+            val today = LocalDate.now(zoneId)
             for (entity in pending) {
                 val participantIds = participantsByFollowUp[entity.id]
                     .orEmpty()
@@ -178,6 +183,29 @@ class FollowUpAlarmScheduler(private val context: Context) {
                 val activeContacts = participantIds.mapNotNull { activeContactsById[it] }
                 if (activeContacts.isEmpty()) {
                     scheduler.cancelAlarm(entity.id)
+                } else if (entity.kind == FollowUpKind.BIRTHDAY.name) {
+                    val primary = activeContacts.first()
+                    val birthday = primary.birthday
+                    if (birthday == null || !primary.birthdayReminderEnabled) {
+                        scheduler.cancelAlarm(entity.id)
+                        continue
+                    }
+                    val localDue = entity.dueAt.atZone(zoneId)
+                    val effectiveEntity = if (localDue.toLocalDate().isBefore(today)) {
+                        val nextDate = FollowUp.nextAnnualBirthday(birthday, onOrAfter = today)
+                        val rolledDueAt = nextDate.atTime(localDue.toLocalTime()).atZone(zoneId).toInstant()
+                        val updated = entity.copy(dueAt = rolledDueAt)
+                        db.followUpDao().updateFollowUp(updated)
+                        updated
+                    } else {
+                        entity
+                    }
+                    if (effectiveEntity.dueAt.toEpochMilli() > nowMillis) {
+                        scheduler.scheduleFollowUp(
+                            effectiveEntity.toDomain(listOf(primary.id)),
+                            primary.name
+                        )
+                    }
                 } else if (entity.dueAt.toEpochMilli() <= nowMillis) {
                     continue
                 } else {

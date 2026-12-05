@@ -109,7 +109,7 @@ object MockDataProvider {
     val places: List<Place> = listOf(placeMoscone, placeSightglass)
 
     val contactSarah = Contact(
-        id = "contact-sarah-lin",
+        id = "c-8",
         name = "Sarah Lin",
         aliases = listOf("S-Lin", "Sarah"),
         phone = "+1 (555) 234-5678",
@@ -123,7 +123,7 @@ object MockDataProvider {
     )
 
     val contactAlex = Contact(
-        id = "contact-alex-rivera",
+        id = "c-1",
         name = "Alex Rivera",
         aliases = listOf("Rivera"),
         phone = "+1 (555) 876-5432",

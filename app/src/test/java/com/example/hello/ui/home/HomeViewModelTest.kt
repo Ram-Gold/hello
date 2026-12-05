@@ -168,12 +168,12 @@ class HomeViewModelTest {
         viewModel.onEvent(HomeUiEvent.OnSpeedDialAction(SpeedDialAction.NEW_CONTACT))
 
         assertFalse(viewModel.uiState.value.isSpeedDialOpen)
-        assertEquals("Quick Add Contact", viewModel.uiState.value.userMessage)
+        assertEquals("Add Contact", viewModel.uiState.value.userMessage)
         assertEquals(HomeNavTab.HOME, viewModel.uiState.value.selectedNavTab)
 
         viewModel.onEvent(HomeUiEvent.OnSpeedDialAction(SpeedDialAction.LOG_ENCOUNTER))
         assertFalse(viewModel.uiState.value.isSpeedDialOpen)
-        assertEquals("Log Encounter", viewModel.uiState.value.userMessage)
+        assertEquals("Add Memory", viewModel.uiState.value.userMessage)
     }
 
     @Test

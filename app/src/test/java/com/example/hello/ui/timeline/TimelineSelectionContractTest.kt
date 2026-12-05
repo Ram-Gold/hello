@@ -5,6 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import com.example.hello.ui.components.HelloIcons
 
 class TimelineSelectionContractTest {
 
@@ -50,7 +51,7 @@ class TimelineSelectionContractTest {
         // The inline pattern was:
         // if (isSelected) {
         //     Icon(
-        //         imageVector = Icons.Rounded.Check,
+        //         imageVector = HelloIcons.Check,
         //         contentDescription = "Selected",
         //         tint = MaterialTheme.colorScheme.onErrorContainer,
         //         modifier = Modifier.size(16.dp)

@@ -100,7 +100,7 @@ fun SettingsDataScreen(
         },
         topBar = {
             PixelStyleTopBar(
-                title = "Data & Portability",
+                title = "Backup & Data",
                 onNavigateBack = onNavigateBack,
                 modifier = Modifier.padding(
                     top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -121,7 +121,7 @@ fun SettingsDataScreen(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             item {
-                SettingsSubsection(title = "On-Device Database") {
+                SettingsSubsection(title = "On This Device") {
                     Surface(
                         shape = shapeFor(0, 1),
                         color = MaterialTheme.colorScheme.surfaceContainer,
@@ -142,7 +142,7 @@ fun SettingsDataScreen(
                                     modifier = Modifier.size(20.dp)
                                 )
                                 Text(
-                                    text = "Local SQLite Truth",
+                                    text = "Stored on This Device",
                                     style = MaterialTheme.typography.titleMedium,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
@@ -152,7 +152,7 @@ fun SettingsDataScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 DbStatColumn(label = uiState.terminology.pluralTitle, count = uiState.databaseStats.contactsCount)
-                                DbStatColumn(label = "Encounters", count = uiState.databaseStats.encountersCount)
+                                DbStatColumn(label = "Memories", count = uiState.databaseStats.encountersCount)
                                 DbStatColumn(label = "Reminders", count = uiState.databaseStats.upcomingRemindersCount)
                                 DbStatColumn(label = "Tags", count = uiState.databaseStats.tagsCount)
                             }
@@ -165,11 +165,11 @@ fun SettingsDataScreen(
                 val totalExportItems = 3
                 SettingsSubsection(title = "Export & Backup") {
                     SettingsItem(
-                        title = "Export Bundle (.zip)",
+                        title = "Export All Data (.zip)",
                         subtitle = if (uiState.isExporting) {
-                            "Assembling JSON, Obsidian Markdown, and CSV..."
+                            "Preparing export..."
                         } else {
-                            "Packages JSON schemas, Obsidian notes with frontmatter, and CSV sheets"
+                            "Exports your people, memories, and notes as JSON, Markdown, and CSV"
                         },
                         shape = shapeFor(0, totalExportItems),
                         leadingIcon = {
@@ -190,8 +190,8 @@ fun SettingsDataScreen(
                     )
 
                     SettingsItem(
-                        title = "Save Backup Snapshot (.json)",
-                        subtitle = "Lossless full-fidelity JSON backup for restoring later",
+                        title = "Save Backup (.json)",
+                        subtitle = "Full backup file you can restore later",
                         shape = shapeFor(1, totalExportItems),
                         leadingIcon = {
                             Icon(HelloIcons.Download, null, tint = MaterialTheme.colorScheme.primary)
@@ -204,9 +204,9 @@ fun SettingsDataScreen(
                     SettingsItem(
                         title = "Restore Backup (.json)",
                         subtitle = if (uiState.isRestoring) {
-                            "Restoring Backup Snapshot..."
+                            "Restoring backup..."
                         } else {
-                            "Import a Backup Snapshot in Merge or Replace All mode"
+                            "Import a backup file by merging or replacing existing data"
                         },
                         shape = shapeFor(2, totalExportItems),
                         leadingIcon = {
@@ -242,7 +242,7 @@ fun SettingsDataScreen(
 
                     SettingsItem(
                         title = "Delete All Data",
-                        subtitle = "Permanently wipe all contacts, encounters, reminders, and tags on this device",
+                        subtitle = "Permanently wipe all contacts, memories, reminders, and tags on this device",
                         shape = shapeFor(1, 2),
                         leadingIcon = {
                             Icon(HelloIcons.Trash2, null, tint = MaterialTheme.colorScheme.error)
@@ -258,10 +258,10 @@ fun SettingsDataScreen(
     if (pendingSnapshot != null && !showReplaceAllConfirm) {
         HelloAlertDialog(
             onDismissRequest = { onEvent(SettingsUiEvent.OnDismissRestoreDialog) },
-            title = "Restore Backup Snapshot",
+            title = "Restore Backup",
             text = {
                 Text(
-                    "Found ${pendingSnapshot.contacts.size} contacts, ${pendingSnapshot.encounters.size} encounters, and ${pendingSnapshot.tags.size} tags. Choose how to apply this backup:"
+                    "Found ${pendingSnapshot.contacts.size} contacts, ${pendingSnapshot.encounters.size} memories, and ${pendingSnapshot.tags.size} tags. Choose how to apply this backup:"
                 )
             },
             confirmButton = {
@@ -298,7 +298,7 @@ fun SettingsDataScreen(
             title = "Replace All Local Data?",
             text = {
                 Text(
-                    "This will permanently delete your current local records before restoring ${pendingSnapshot.contacts.size} contacts from the Backup Snapshot. Your name and app preferences will be kept."
+                    "This will permanently delete your current local data before restoring ${pendingSnapshot.contacts.size} contacts from the backup file. Your name and app preferences will be kept."
                 )
             },
             confirmButton = {
@@ -358,7 +358,7 @@ fun SettingsDataScreen(
             onDismissRequest = { showDeleteAllConfirm = false },
             title = "Delete All Data?",
             text = {
-                Text("This permanently deletes all contacts, encounters, reminders, and tags from SQLite on this device. Your name, theme, and schedule preferences will be kept.")
+                Text("This permanently deletes all contacts, memories, reminders, and tags on this device. Your name, theme, and reminder preferences will be kept.")
             },
             confirmButton = {
                 TextButton(

@@ -13,21 +13,23 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Archive
-import androidx.compose.material.icons.rounded.Replay
+import androidx.compose.ui.graphics.Shape
+import com.example.hello.ui.settings.shapeFor
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
@@ -55,6 +57,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableStateMapOf
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import com.example.hello.ui.components.HelloIcons
 
 /**
  * Dedicated full-screen destination displaying archived contacts.
@@ -74,18 +77,28 @@ fun ArchivedContactsScreen(
     val coroutineScope = rememberCoroutineScope()
     val exitingContacts = remember { mutableStateMapOf<String, ContactExitType>() }
 
+    val navBarBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .padding(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding())
+            .padding(
+                top = WindowInsets.statusBars
+                    .union(WindowInsets.displayCutout)
+                    .asPaddingValues()
+                    .calculateTopPadding()
+            )
     ) {
         // Top App Bar
         ArchivedContactsTopBar(
             title = "Archived ${terminology.pluralTitle}",
             count = contacts.size,
             onNavigateBack = onNavigateBack,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+            modifier = Modifier
+                .widthIn(max = 680.dp)
+                .align(Alignment.CenterHorizontally)
+                .padding(horizontal = 20.dp, vertical = 12.dp)
         )
 
         if (contacts.isEmpty()) {
@@ -93,15 +106,23 @@ fun ArchivedContactsScreen(
                 terminology = terminology,
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(32.dp)
+                    .padding(start = 32.dp, end = 32.dp, top = 32.dp, bottom = 32.dp + navBarBottomPadding)
             )
         } else {
             LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier
+                    .widthIn(max = 680.dp)
+                    .align(Alignment.CenterHorizontally)
+                    .fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = 20.dp,
+                    end = 20.dp,
+                    top = 8.dp,
+                    bottom = 24.dp + navBarBottomPadding
+                ),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                items(contacts, key = { it.id }) { contact ->
+                itemsIndexed(contacts, key = { _, contact -> contact.id }) { index, contact ->
                     val exitType = exitingContacts[contact.id] ?: ContactExitType.NONE
 
                     ContactCardExitTransition(
@@ -113,6 +134,7 @@ fun ArchivedContactsScreen(
                     ) {
                         ArchivedContactCard(
                             contact = contact,
+                            shape = shapeFor(index, contacts.size),
                             onRestore = {
                                 val delayMs = if (isReducedMotion) 0L else ContactExitMotionTokens.RESTORE_EXIT_FADE_DURATION_MS.toLong()
                                 exitingContacts[contact.id] = ContactExitType.RESTORE
@@ -150,10 +172,10 @@ private fun ArchivedContactsTopBar(
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                 contentColor = MaterialTheme.colorScheme.onSurface
             ),
-            modifier = Modifier.size(44.dp)
+            modifier = Modifier.size(48.dp)
         ) {
             Icon(
-                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                imageVector = HelloIcons.ArrowLeft,
                 contentDescription = "Back",
                 modifier = Modifier.size(20.dp)
             )
@@ -164,7 +186,7 @@ private fun ArchivedContactsTopBar(
         Text(
             text = title,
             style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f)
         )
@@ -187,15 +209,12 @@ private fun ArchivedContactsTopBar(
 private fun ArchivedContactCard(
     contact: ContactSummary,
     onRestore: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    shape: Shape = RoundedCornerShape(24.dp)
 ) {
     Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(
-            1.dp,
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-        ),
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainer,
         modifier = modifier.fillMaxWidth()
     ) {
         Row(
@@ -250,10 +269,10 @@ private fun ArchivedContactCard(
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                 ),
-                modifier = Modifier.size(40.dp)
+                modifier = Modifier.size(48.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Replay,
+                    imageVector = HelloIcons.RotateCcw,
                     contentDescription = "Restore ${contact.name}",
                     modifier = Modifier.size(20.dp)
                 )

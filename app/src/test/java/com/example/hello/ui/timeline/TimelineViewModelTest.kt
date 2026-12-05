@@ -1,12 +1,5 @@
 package com.example.hello.ui.timeline
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.People
-import androidx.compose.material.icons.outlined.CalendarMonth
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.People
 import com.example.hello.domain.model.Contact
 import com.example.hello.domain.model.Encounter
 import com.example.hello.domain.model.FollowUp
@@ -23,6 +16,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
+import com.example.hello.ui.components.HelloIcons
 
 class TimelineViewModelTest {
 
@@ -156,30 +150,32 @@ class TimelineViewModelTest {
     }
 
     @Test
-    fun buildTimelineNodes_includesBirthdaysWithinOneYearAndBeyondWhenNavigated() {
+    fun buildTimelineNodes_hidesBirthdaysBeyond30DaysByDefaultAndRevealsOnCalendarJump() {
         val today = LocalDate.of(2026, 11, 5)
         val now = today.atStartOfDay(ZoneOffset.UTC).toInstant()
 
         val upcomingExactBoundary = Contact(
             id = "c-one-month",
             name = "Maya Lin",
-            birthday = LocalDate.of(1998, 12, 5),
+            birthday = LocalDate.of(1998, 12, 5), // Exact 30-day boundary
             firstMetAt = now.minus(30, ChronoUnit.DAYS),
             lastMetAt = now.minus(10, ChronoUnit.DAYS)
         )
         val summerFriend = Contact(
             id = "c-summer",
             name = "Leo Chen",
-            birthday = LocalDate.of(1998, 7, 20), // Next annual occurrence is 2027-07-20 (within 12 months)
+            birthday = LocalDate.of(1998, 7, 20), // >30 days away (RAM-137: hidden until 30 days before)
             firstMetAt = now.minus(30, ChronoUnit.DAYS),
             lastMetAt = now.minus(10, ChronoUnit.DAYS)
         )
 
-        val (futureNodes, _) = TimelineViewModel.buildTimelineNodes(
-            contactsMap = mapOf(
-                upcomingExactBoundary.id to upcomingExactBoundary,
-                summerFriend.id to summerFriend
-            ),
+        val contactsMap = mapOf(
+            upcomingExactBoundary.id to upcomingExactBoundary,
+            summerFriend.id to summerFriend
+        )
+
+        val (defaultFutureNodes, _) = TimelineViewModel.buildTimelineNodes(
+            contactsMap = contactsMap,
             encounters = emptyList(),
             placesMap = emptyMap(),
             followUps = emptyList(),
@@ -187,12 +183,23 @@ class TimelineViewModelTest {
             zoneId = ZoneOffset.UTC
         )
 
-        assertEquals(2, futureNodes.size)
-        val decNode = futureNodes.first { it.contactId == "c-one-month" } as FutureTimelineNode.BirthdayNode
+        assertEquals(1, defaultFutureNodes.size)
+        val decNode = defaultFutureNodes.first { it.contactId == "c-one-month" } as FutureTimelineNode.BirthdayNode
         assertEquals(30L, decNode.daysUntil)
         assertEquals("In 30 days", decNode.dateLabel)
 
-        val julyNode = futureNodes.first { it.contactId == "c-summer" } as FutureTimelineNode.BirthdayNode
+        // Manually jumping the calendar to July 2027 reveals summerFriend's birthday on that date
+        val (jumpedFutureNodes, _) = TimelineViewModel.buildTimelineNodes(
+            contactsMap = contactsMap,
+            encounters = emptyList(),
+            placesMap = emptyMap(),
+            followUps = emptyList(),
+            today = today,
+            zoneId = ZoneOffset.UTC,
+            anchorDate = LocalDate.of(2027, 7, 15)
+        )
+
+        val julyNode = jumpedFutureNodes.first { it.contactId == "c-summer" } as FutureTimelineNode.BirthdayNode
         assertEquals(LocalDate.of(2027, 7, 20), julyNode.targetDate)
     }
 
@@ -332,14 +339,14 @@ class TimelineViewModelTest {
     @Test
     fun resolveTabIcon_switchesBetweenOutlinedAndFilledVectorsPerSelectionState() {
         // Inactive tabs use Outlined icons
-        assertEquals(Icons.Outlined.Home, DockMotionConfig.resolveTabIcon(HomeNavTab.HOME, isSelected = false))
-        assertEquals(Icons.Outlined.People, DockMotionConfig.resolveTabIcon(HomeNavTab.PEOPLE, isSelected = false))
-        assertEquals(Icons.Outlined.CalendarMonth, DockMotionConfig.resolveTabIcon(HomeNavTab.TIMELINE, isSelected = false))
+        assertEquals(HelloIcons.Home, DockMotionConfig.resolveTabIcon(HomeNavTab.HOME, isSelected = false))
+        assertEquals(HelloIcons.Users, DockMotionConfig.resolveTabIcon(HomeNavTab.PEOPLE, isSelected = false))
+        assertEquals(HelloIcons.Calendar, DockMotionConfig.resolveTabIcon(HomeNavTab.TIMELINE, isSelected = false))
 
         // Active tabs use Filled icons
-        assertEquals(Icons.Filled.Home, DockMotionConfig.resolveTabIcon(HomeNavTab.HOME, isSelected = true))
-        assertEquals(Icons.Filled.People, DockMotionConfig.resolveTabIcon(HomeNavTab.PEOPLE, isSelected = true))
-        assertEquals(Icons.Filled.CalendarMonth, DockMotionConfig.resolveTabIcon(HomeNavTab.TIMELINE, isSelected = true))
+        assertEquals(HelloIcons.HomeFilled, DockMotionConfig.resolveTabIcon(HomeNavTab.HOME, isSelected = true))
+        assertEquals(HelloIcons.UsersFilled, DockMotionConfig.resolveTabIcon(HomeNavTab.PEOPLE, isSelected = true))
+        assertEquals(HelloIcons.CalendarFilled, DockMotionConfig.resolveTabIcon(HomeNavTab.TIMELINE, isSelected = true))
     }
 
     @Test
@@ -461,7 +468,7 @@ class TimelineViewModelTest {
         assertTrue(state.selectedNodeIds.isEmpty())
         assertFalse(state.isDeleteConfirmationVisible)
         assertNotNull(state.userMessage)
-        assertTrue(state.userMessage!!.contains("Deleted 1 encounter and 1 follow-up"))
+        assertTrue(state.userMessage!!.contains("Deleted 1 memory and 1 reminder"))
 
         // Nodes must be gone from the state
         assertFalse(state.pastNodes.any { it.id == encounterNode.id })

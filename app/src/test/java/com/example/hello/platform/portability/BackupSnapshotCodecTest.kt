@@ -36,6 +36,7 @@ class BackupSnapshotCodecTest {
                     lastMetAt = Instant.parse("2026-11-01T15:30:00Z"),
                     meetCount = 3,
                     isArchived = false,
+                    isFavorite = true,
                     customProperties = mapOf("city" to "Tokyo", "coffee" to "Oat latte")
                 )
             ),
@@ -95,5 +96,30 @@ class BackupSnapshotCodecTest {
         val result = runCatching { BackupSnapshotCodec.decode("{ not valid json") }
         assertTrue(result.isFailure)
         assertTrue(result.exceptionOrNull() is IllegalArgumentException)
+    }
+
+    @Test
+    fun decode_missingIsFavoriteField_defaultsToFalseForBackwardCompatibility() {
+        val legacyJson = """
+            {
+              "version": 1,
+              "exportedAt": "2026-12-01T00:00:00Z",
+              "contacts": [
+                {
+                  "id": "legacy-1",
+                  "name": "Legacy Contact",
+                  "isArchived": false
+                }
+              ],
+              "encounters": [],
+              "places": [],
+              "tags": [],
+              "followUps": []
+            }
+        """.trimIndent()
+
+        val decoded = BackupSnapshotCodec.decode(legacyJson)
+        assertEquals(1, decoded.contacts.size)
+        assertEquals(false, decoded.contacts.first().isFavorite)
     }
 }

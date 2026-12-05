@@ -1,5 +1,6 @@
 package com.example.hello.ui
 
+import android.app.ActivityManager
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.res.Configuration
@@ -63,6 +64,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.ViewModel
@@ -106,6 +108,7 @@ import com.example.hello.data.preferences.UserPreferencesRepository
 import com.example.hello.data.preferences.helloDataStore
 import com.example.hello.data.repository.ContactRepository
 import com.example.hello.domain.model.ContactSummary
+import com.example.hello.domain.model.FollowUp
 import com.example.hello.domain.model.HomeNavTab
 import com.example.hello.domain.model.RelationshipTerminology
 import com.example.hello.domain.model.SpeedDialAction
@@ -187,6 +190,7 @@ import com.example.hello.ui.onboarding.OnboardingViewModel
 import com.example.hello.ui.quickaction.QuickActionSheetHost
 import com.example.hello.ui.quickaction.QuickActionUiEvent
 import com.example.hello.ui.quickaction.QuickActionViewModel
+import com.example.hello.ui.quickaction.singleTargetContactId
 import com.example.hello.ui.settings.SettingsAboutScreen
 import com.example.hello.ui.settings.SettingsLicensesScreen
 import com.example.hello.ui.settings.SettingsAppearanceScreen
@@ -203,6 +207,60 @@ import com.example.hello.ui.timeline.TimelineUiEvent
 import com.example.hello.ui.timeline.TimelineViewModel
 import kotlinx.coroutines.launch
 
+/**
+ * Determines whether secondary root tabs (People & Timeline) should be eagerly pre-composed
+ * off-screen after launch. Disabled under Reduced Motion, low-RAM devices, or pre-Android 12
+ * hardware to avoid multi-second UI-thread stalls during initial Home interaction (RAM-144).
+ */
+internal fun shouldAutoWarmSecondaryTabs(
+    isReducedMotion: Boolean,
+    isLowRamDevice: Boolean,
+    sdkInt: Int = Build.VERSION.SDK_INT
+): Boolean = !isReducedMotion && !isLowRamDevice && sdkInt >= Build.VERSION_CODES.S
+
+/**
+ * Ensures the Floating Bottom Dock keeps clean breathing room above OEM gesture-navigation pills
+ * (such as Android 11 gesture bars reporting minimal bottom insets) without double-padding
+ * 3-button navigation bars (RAM-145).
+ */
+internal fun resolveDockBottomInsetDp(navBarBottomPadding: Dp): Dp =
+    maxOf(navBarBottomPadding, 10.dp)
+
+/**
+ * Counts active reminders visible on the Contact Profile Screen Living Timeline for the viewed Contact:
+ * includes multi-Contact FollowUps (primary or secondary participant) and applies the 30-day
+ * Birthday Reminder horizon & enabled toggle (RAM-150).
+ */
+internal fun countActiveProfileReminders(
+    contactId: String?,
+    followUps: List<FollowUp>,
+    birthdayReminderEnabled: Boolean = true,
+    today: java.time.LocalDate = java.time.LocalDate.now(),
+    zoneId: java.time.ZoneId = java.time.ZoneId.systemDefault()
+): Int {
+    if (contactId.isNullOrBlank()) return 0
+    return followUps.count { followUp ->
+        contactId in followUp.resolvedParticipantIds() &&
+            (!followUp.isBirthday || birthdayReminderEnabled) &&
+            FollowUp.isVisibleWithinHorizon(
+                followUp = followUp,
+                today = today,
+                horizonDays = FollowUp.BIRTHDAY_TIMELINE_HORIZON_DAYS,
+                zoneId = zoneId
+            )
+    }
+}
+
+/**
+ * One-shot navigation request to open a Contact Profile Screen from an external entry point
+ * (such as a FollowUp notification or the post-save Toast Pill in QuickCaptureActivity).
+ */
+data class ContactDeepLinkRequest(
+    val contactId: String,
+    val clearToHome: Boolean = false,
+    val nonce: Long = 0L
+)
+
 @Composable
 fun MainAppShell(
     preferencesRepository: UserPreferencesRepository? = null,
@@ -211,6 +269,8 @@ fun MainAppShell(
     initialContactsViewModel: ContactsViewModel? = null,
     initialQuickActionViewModel: QuickActionViewModel? = null,
     initialContactId: String? = null,
+    deepLinkRequest: ContactDeepLinkRequest? = null,
+    onDeepLinkConsumed: () -> Unit = {},
     onInitialContentReady: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -372,15 +432,33 @@ fun MainAppShell(
         }
     }
 
-    // Deep link from FollowUp notification content tap
-    LaunchedEffect(initialContactId, hasCompletedOnboarding) {
-        if (!initialContactId.isNullOrBlank() && hasCompletedOnboarding) {
-            navController.navigateSafely(PersonDetailRoute.createRoute(initialContactId))
+    // Active tab derived directly from NavController destination, retaining last root tab on deeper routes
+    var selectedRootTab by rememberSaveable { mutableStateOf(HomeNavTab.HOME) }
+
+    // Deep link from FollowUp notification content tap or widget post-save Toast Pill
+    val effectiveDeepLink = deepLinkRequest ?: initialContactId?.takeIf { it.isNotBlank() }?.let {
+        ContactDeepLinkRequest(contactId = it, clearToHome = false, nonce = 0L)
+    }
+    LaunchedEffect(effectiveDeepLink, hasCompletedOnboarding) {
+        val request = effectiveDeepLink ?: return@LaunchedEffect
+        if (hasCompletedOnboarding && request.contactId.isNotBlank()) {
+            if (request.clearToHome) {
+                selectedRootTab = HomeNavTab.HOME
+                val alreadyCleanOverHome = currentRoute == PersonDetailRoute.ROUTE_PATTERN &&
+                    activeDetailContactId == request.contactId &&
+                    previousRoute == HomeRoute.ROUTE_NAME
+                if (!alreadyCleanOverHome) {
+                    navController.navigateSafely(PersonDetailRoute.createRoute(request.contactId)) {
+                        popUpTo(HomeRoute.ROUTE_NAME) { inclusive = false }
+                    }
+                }
+            } else if (activeDetailContactId != request.contactId) {
+                navController.navigateSafely(PersonDetailRoute.createRoute(request.contactId))
+            }
+            onDeepLinkConsumed()
         }
     }
 
-    // Active tab derived directly from NavController destination, retaining last root tab on deeper routes
-    var selectedRootTab by rememberSaveable { mutableStateOf(HomeNavTab.HOME) }
     LaunchedEffect(currentRoute) {
         when (currentRoute) {
             HomeRoute.ROUTE_NAME -> {
@@ -599,9 +677,10 @@ fun MainAppShell(
     val startDestination = if (hasCompletedOnboarding) HomeRoute.ROUTE_NAME else OnboardingRoute.ROUTE_NAME
     val density = LocalDensity.current
     val navBarBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val effectiveDockBottomInset = resolveDockBottomInsetDp(navBarBottomPadding)
     val restingDockHeight = run {
         val measuredDockDp = with(density) { dockHeightPx.toDp() }
-        if (measuredDockDp > 0.dp) measuredDockDp else (84.dp + navBarBottomPadding)
+        if (measuredDockDp > 0.dp) measuredDockDp else (84.dp + effectiveDockBottomInset)
     }
     val restingToastBottomPadding = maxOf(navBarBottomPadding, restingDockHeight) + HelloToastDefaults.BOTTOM_MARGIN_DP
     val hiddenToastDeltaDp = (restingDockHeight - navBarBottomPadding).coerceAtLeast(0.dp)
@@ -611,7 +690,7 @@ fun MainAppShell(
         val shouldPlay = shouldPlayLaunchMarkAnimation(
             hasPlayedForLaunch = hasConsumedLaunchOverlay,
             hasCompletedOnboarding = hasCompletedOnboarding,
-            hasInitialDeepLink = !initialContactId.isNullOrBlank(),
+            hasInitialDeepLink = effectiveDeepLink != null,
             usesNativeAnimatedSplash = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
         )
         if (shouldPlay) {
@@ -632,6 +711,10 @@ fun MainAppShell(
                 snackbarHost = {
                     HelloToastHost(
                         hostState = snackbarHostState,
+                        activeContactId = activeDetailContactId,
+                        onToastBodyClick = { contactId ->
+                            navController.navigateSafely(PersonDetailRoute.createRoute(contactId))
+                        },
                         modifier = Modifier
                             .padding(bottom = restingToastBottomPadding)
                             .graphicsLayer {
@@ -640,14 +723,14 @@ fun MainAppShell(
                     )
                 }
             ) { _ ->
-            // Omit top status-bar inset here so both WarmRootTabsHost (Home Ambient Header Wash, ADR-0042)
-            // and deeper NavHost routes (Settings, Profile, etc.) bleed edge-to-edge behind the status bar;
-            // each destination insets its own top bar/content below statusBars.
+            // Omit both top status-bar and bottom nav-bar insets here so WarmRootTabsHost (Home Ambient
+            // Header Wash, ADR-0042), deeper routes, and full-bleed Speed Dial / Quick Capture scrims
+            // extend edge-to-edge while each screen and dock applies navigationBars padding once (RAM-145).
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .windowInsetsPadding(
-                        WindowInsets.systemBars.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+                        WindowInsets.systemBars.only(WindowInsetsSides.Horizontal)
                     )
             ) {
                 if (hasCompletedOnboarding || (currentRoute != null && currentRoute != OnboardingRoute.ROUTE_NAME)) {
@@ -770,7 +853,10 @@ fun MainAppShell(
                 )
 
                 // Quick Action Sheet Host (Flow A: Add Contact card flow, Flow B: Met Again encounter sheet)
-                QuickActionSheetHostContainer(quickActionViewModel = quickActionViewModel)
+                QuickActionSheetHostContainer(
+                    quickActionViewModel = quickActionViewModel,
+                    preferredTerminology = preferredTerminology
+                )
 
                 // Profile Reminder In-Hierarchy Sheet Overlay (RAM-61: synchronized with IME, above FloatingDockOverlay)
                 ProfileReminderSheetOverlay(payload = profileReminderOverlayPayload)
@@ -944,8 +1030,18 @@ private fun WarmRootTabsHost(
     }
     val depthFractionState = depthAnimatable.asState()
 
-    // Lazy-warm secondary root tabs off Frame 1 so cold start only composes HomeScreen,
-    // then stagger People & Timeline once the splash finishes (or immediately on tap/scrub) (ADR-0041).
+    // Lazy-warm secondary root tabs off Frame 1 only on unconstrained devices with standard motion;
+    // under Reduced Motion or pre-Android 12 / low-RAM devices, compose on first tap/drag (RAM-144).
+    val context = LocalContext.current
+    val isLowRamDevice = remember(context) {
+        runCatching {
+            (context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.isLowRamDevice == true
+        }.getOrDefault(false)
+    }
+    val autoWarmSecondaryTabs = shouldAutoWarmSecondaryTabs(
+        isReducedMotion = isReducedMotion,
+        isLowRamDevice = isLowRamDevice
+    )
     var isPeopleTabWarmed by remember { mutableStateOf(activeTab == HomeNavTab.PEOPLE) }
     var isTimelineTabWarmed by remember { mutableStateOf(activeTab == HomeNavTab.TIMELINE) }
 
@@ -959,7 +1055,8 @@ private fun WarmRootTabsHost(
         }
     }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(autoWarmSecondaryTabs) {
+        if (!autoWarmSecondaryTabs) return@LaunchedEffect
         if (!isPeopleTabWarmed) {
             delay(750L)
             isPeopleTabWarmed = true
@@ -1242,15 +1339,17 @@ private fun MainAppNavHost(
         quickActionViewModel.repository.setSerendipityPromptsEnabled(prefs.serendipityPromptsEnabled)
     }
 
-    val settingsViewModel = remember(preferencesRepository, quickActionViewModel) {
-        val wm = try { WorkManager.getInstance(context.applicationContext) } catch (_: Exception) { null }
-        SettingsViewModel(
-            preferencesRepository = preferencesRepository,
-            contactRepository = quickActionViewModel.repository,
-            workManager = wm,
-            captureFlowRepository = quickActionViewModel.captureFlowRepository,
-            backupUriIo = com.example.hello.platform.portability.AndroidSafBackupUriIo(context.applicationContext)
-        )
+    val settingsViewModelHolder = remember(preferencesRepository, quickActionViewModel) {
+        lazy(LazyThreadSafetyMode.NONE) {
+            val wm = try { WorkManager.getInstance(context.applicationContext) } catch (_: Exception) { null }
+            SettingsViewModel(
+                preferencesRepository = preferencesRepository,
+                contactRepository = quickActionViewModel.repository,
+                workManager = wm,
+                captureFlowRepository = quickActionViewModel.captureFlowRepository,
+                backupUriIo = com.example.hello.platform.portability.AndroidSafBackupUriIo(context.applicationContext)
+            )
+        }
     }
 
     val navGraph = remember(navController, startDestination, isReducedMotion) {
@@ -1260,18 +1359,30 @@ private fun MainAppNavHost(
                 enterTransition = { fadeIn(animationSpec = MotionTokens.screenFadeSpec()) },
                 exitTransition = { fadeOut(animationSpec = MotionTokens.screenFadeSpec()) }
             ) {
+                val onboardingScope = rememberCoroutineScope()
                 val onboardingViewModel = remember {
                     OnboardingViewModel(
                         preferencesRepository = preferencesRepository,
-                        contactRepository = quickActionViewModel.repository,
                         isReplay = false
                     )
                 }
+                val onboardingQuickActionViewModel = remember {
+                    QuickActionViewModel(
+                        repository = quickActionViewModel.repository,
+                        locationService = quickActionViewModel.locationService,
+                        captureFlowRepository = quickActionViewModel.captureFlowRepository,
+                        preferencesRepository = preferencesRepository,
+                        externalScope = onboardingScope
+                    )
+                }
                 val onboardingUiState by onboardingViewModel.uiState.collectAsStateWithLifecycle()
+                val onboardingQuickActionState by onboardingQuickActionViewModel.uiState.collectAsStateWithLifecycle()
 
                 OnboardingScreen(
                     uiState = onboardingUiState,
                     onEvent = onboardingViewModel::onEvent,
+                    quickActionUiState = onboardingQuickActionState,
+                    onQuickActionEvent = onboardingQuickActionViewModel::onEvent,
                     onFinish = {
                         navController.navigate(HomeRoute.ROUTE_NAME) {
                             popUpTo(OnboardingRoute.ROUTE_NAME) { inclusive = true }
@@ -1286,18 +1397,30 @@ private fun MainAppNavHost(
                 enterTransition = { fadeIn(animationSpec = MotionTokens.screenFadeSpec()) },
                 exitTransition = { fadeOut(animationSpec = MotionTokens.screenFadeSpec()) }
             ) {
+                val onboardingScope = rememberCoroutineScope()
                 val onboardingViewModel = remember {
                     OnboardingViewModel(
                         preferencesRepository = preferencesRepository,
-                        contactRepository = quickActionViewModel.repository,
                         isReplay = true
                     )
                 }
+                val onboardingQuickActionViewModel = remember {
+                    QuickActionViewModel(
+                        repository = quickActionViewModel.repository,
+                        locationService = quickActionViewModel.locationService,
+                        captureFlowRepository = quickActionViewModel.captureFlowRepository,
+                        preferencesRepository = preferencesRepository,
+                        externalScope = onboardingScope
+                    )
+                }
                 val onboardingUiState by onboardingViewModel.uiState.collectAsStateWithLifecycle()
+                val onboardingQuickActionState by onboardingQuickActionViewModel.uiState.collectAsStateWithLifecycle()
 
                 OnboardingScreen(
                     uiState = onboardingUiState,
                     onEvent = onboardingViewModel::onEvent,
+                    quickActionUiState = onboardingQuickActionState,
+                    onQuickActionEvent = onboardingQuickActionViewModel::onEvent,
                     onFinish = { navController.popBackStack() }
                 )
             }
@@ -1413,6 +1536,7 @@ private fun MainAppNavHost(
                 onDeeperBackProgress = onDeeperRouteBackProgress,
                 onDeeperBackCommit = onDeeperRouteBackCommit
             ) {
+                val settingsViewModel = settingsViewModelHolder.value
                 val settingsUiState by settingsViewModel.uiState.collectAsStateWithLifecycle()
                 SettingsScreen(
                     uiState = settingsUiState,
@@ -1436,6 +1560,7 @@ private fun MainAppNavHost(
                 onDeeperBackProgress = onDeeperRouteBackProgress,
                 onDeeperBackCommit = onDeeperRouteBackCommit
             ) {
+                val settingsViewModel = settingsViewModelHolder.value
                 val settingsUiState by settingsViewModel.uiState.collectAsStateWithLifecycle()
                 SettingsFlowsScreen(
                     uiState = settingsUiState,
@@ -1453,6 +1578,7 @@ private fun MainAppNavHost(
                 onDeeperBackProgress = onDeeperRouteBackProgress,
                 onDeeperBackCommit = onDeeperRouteBackCommit
             ) {
+                val settingsViewModel = settingsViewModelHolder.value
                 val settingsUiState by settingsViewModel.uiState.collectAsStateWithLifecycle()
                 SettingsTagsScreen(
                     uiState = settingsUiState,
@@ -1470,6 +1596,7 @@ private fun MainAppNavHost(
                 onDeeperBackProgress = onDeeperRouteBackProgress,
                 onDeeperBackCommit = onDeeperRouteBackCommit
             ) {
+                val settingsViewModel = settingsViewModelHolder.value
                 val settingsUiState by settingsViewModel.uiState.collectAsStateWithLifecycle()
                 SettingsDataScreen(
                     uiState = settingsUiState,
@@ -1487,6 +1614,7 @@ private fun MainAppNavHost(
                 onDeeperBackProgress = onDeeperRouteBackProgress,
                 onDeeperBackCommit = onDeeperRouteBackCommit
             ) {
+                val settingsViewModel = settingsViewModelHolder.value
                 val settingsUiState by settingsViewModel.uiState.collectAsStateWithLifecycle()
                 SettingsAppearanceScreen(
                     uiState = settingsUiState,
@@ -1504,6 +1632,7 @@ private fun MainAppNavHost(
                 onDeeperBackProgress = onDeeperRouteBackProgress,
                 onDeeperBackCommit = onDeeperRouteBackCommit
             ) {
+                val settingsViewModel = settingsViewModelHolder.value
                 val settingsUiState by settingsViewModel.uiState.collectAsStateWithLifecycle()
                 SettingsPreferencesScreen(
                     uiState = settingsUiState,
@@ -1698,7 +1827,8 @@ private fun MainAppNavHost(
                                 scope.launch {
                                     snackbarHostState.showHelloToast(
                                         message = "Contact updated",
-                                        durationMs = TOAST_DURATION_INFORMATIONAL_MS
+                                        durationMs = TOAST_DURATION_INFORMATIONAL_MS,
+                                        targetContactId = contactId
                                     )
                                 }
                                 navController.popBackStack()
@@ -1969,12 +2099,16 @@ private fun FloatingDockOverlay(
     val homeUiState by homeViewModel.uiState.collectAsStateWithLifecycle()
     val isSpeedDialOpen = homeUiState.isSpeedDialOpen
     val allFollowUps by quickActionViewModel.repository.followUps.collectAsStateWithLifecycle()
-    val pendingReminderCount = remember(activeDetailContactId, allFollowUps) {
-        if (activeDetailContactId.isNullOrBlank()) {
-            0
-        } else {
-            allFollowUps.count { it.contactId == activeDetailContactId && !it.isDone }
-        }
+    val allContacts by quickActionViewModel.repository.contacts.collectAsStateWithLifecycle()
+    val pendingReminderCount = remember(activeDetailContactId, allFollowUps, allContacts) {
+        val birthdayEnabled = activeDetailContactId?.let { id ->
+            quickActionViewModel.repository.getContact(id)?.birthdayReminderEnabled
+        } ?: true
+        countActiveProfileReminders(
+            contactId = activeDetailContactId,
+            followUps = allFollowUps,
+            birthdayReminderEnabled = birthdayEnabled
+        )
     }
 
     androidx.activity.compose.BackHandler(enabled = isSpeedDialOpen && isMainRootRoute(currentRoute)) {
@@ -2051,7 +2185,9 @@ private fun FloatingDockOverlay(
                     alpha = progress
                 }
                 .padding(
-                    bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                    bottom = resolveDockBottomInsetDp(
+                        WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                    )
                 )
         )
     }
@@ -2059,12 +2195,14 @@ private fun FloatingDockOverlay(
 
 @Composable
 private fun QuickActionSheetHostContainer(
-    quickActionViewModel: QuickActionViewModel
+    quickActionViewModel: QuickActionViewModel,
+    preferredTerminology: RelationshipTerminology = RelationshipTerminology.DEFAULT
 ) {
     val quickActionUiState by quickActionViewModel.uiState.collectAsStateWithLifecycle()
     QuickActionSheetHost(
         uiState = quickActionUiState,
-        onEvent = quickActionViewModel::onEvent
+        onEvent = quickActionViewModel::onEvent,
+        preferredTerminology = preferredTerminology
     )
 }
 
@@ -2198,7 +2336,7 @@ private fun SnackbarFeedbackCollector(
                         val restoredMsg = when {
                             restoredEncounter && restoredFollowUp -> "Items restored"
                             restoredFollowUp -> "Reminder restored"
-                            else -> "Encounter restored"
+                            else -> "Memory restored"
                         }
                         snackbarHostState.showHelloToast(
                             message = restoredMsg,
@@ -2211,7 +2349,9 @@ private fun SnackbarFeedbackCollector(
     }
     LaunchedEffect(quickActionUiState.userMessage) {
         val msg = quickActionUiState.userMessage ?: return@LaunchedEffect
-        val isSaveConfirmation = !quickActionUiState.isOpen && quickActionUiState.lastUndoRecord != null
+        val undoRecord = quickActionUiState.lastUndoRecord
+        val isSaveConfirmation = !quickActionUiState.isOpen && undoRecord != null
+        val targetContactId = if (isSaveConfirmation) undoRecord?.singleTargetContactId() else null
         quickActionViewModel.onEvent(QuickActionUiEvent.OnDismissUserMessage)
         launchToast {
             if (isSaveConfirmation) {
@@ -2219,7 +2359,8 @@ private fun SnackbarFeedbackCollector(
                 val result = snackbarHostState.showHelloToast(
                     message = msg,
                     actionLabel = "Undo",
-                    durationMs = TOAST_DURATION_SAVE_UNDO_MS
+                    durationMs = TOAST_DURATION_SAVE_UNDO_MS,
+                    targetContactId = targetContactId
                 )
                 if (result == SnackbarResult.ActionPerformed) {
                     helloHaptics.perform(SemanticHapticType.MODE_TOGGLE)

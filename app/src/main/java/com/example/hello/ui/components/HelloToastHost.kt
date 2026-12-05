@@ -20,6 +20,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -34,12 +35,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Archive
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -68,6 +63,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -87,7 +83,9 @@ import kotlinx.coroutines.withTimeoutOrNull
  * Standard display duration constants for Toast Pills (ADR-0027 & countdown timer spec).
  */
 const val TOAST_DURATION_ACTIONABLE_MS: Long = 7000L
+const val TOAST_DURATION_SAVE_UNDO_MS: Long = 5000L
 const val TOAST_DURATION_INFORMATIONAL_MS: Long = 3500L
+const val TOAST_DURATION_UNDO_FOLLOWUP_MS: Long = 1800L
 
 /**
  * Resolves the toast display duration based on user intent and action recoverability.
@@ -171,6 +169,21 @@ fun resolveProgressColor(semanticType: ToastSemanticType, colorScheme: ColorSche
     }
 
 /**
+ * Resolves a high-contrast countdown bar color against the inverted Toast Pill surface
+ * (`colorScheme.inverseSurface`). In monochrome themes where `primary` equals `inverseSurface`,
+ * falls back to `inverseOnSurface` so the countdown track stays crisp in both Light and Dark modes.
+ */
+fun resolveToastCountdownBarColor(semanticType: ToastSemanticType, colorScheme: ColorScheme): Color {
+    val base = resolveProgressColor(semanticType, colorScheme)
+    val luminanceDelta = kotlin.math.abs(base.luminance() - colorScheme.inverseSurface.luminance())
+    return if (base == colorScheme.inverseSurface || luminanceDelta < 0.05f) {
+        colorScheme.inverseOnSurface
+    } else {
+        base
+    }
+}
+
+/**
  * Composable helper resolving progress color from current [MaterialTheme].
  */
 @Composable
@@ -202,6 +215,7 @@ fun resolveToastSemanticType(message: String): ToastSemanticType = when {
         message.contains("unavailable", ignoreCase = true) ||
         message.contains("denied", ignoreCase = true) -> ToastSemanticType.ALERT
     message.contains("saved", ignoreCase = true) ||
+        message.contains("added memory", ignoreCase = true) ||
         message.contains("logged encounter", ignoreCase = true) ||
         (message.contains("added ", ignoreCase = true) && message.contains("to contacts", ignoreCase = true)) ||
         message.contains("contact updated", ignoreCase = true) -> ToastSemanticType.SAVED
@@ -314,7 +328,23 @@ fun calculateToastSwipeScale(offsetPx: Float, pillWidthPx: Float): Float {
 }
 
 /**
- * Custom [SnackbarVisuals] carrying the explicit countdown display duration.
+ * Resolves whether a Toast Pill body can navigate to a Contact Profile Screen.
+ * Returns the target Contact ID only when present and different from the currently viewed profile.
+ */
+fun resolveToastTapTargetContactId(
+    targetContactId: String?,
+    activeContactId: String? = null
+): String? {
+    val trimmed = targetContactId?.trim().orEmpty()
+    if (trimmed.isEmpty() || trimmed == activeContactId) {
+        return null
+    }
+    return trimmed
+}
+
+/**
+ * Custom [SnackbarVisuals] carrying the explicit countdown display duration and optional
+ * single-Contact target ID for tapping the pill body to open the Contact Profile Screen.
  */
 class HelloToastVisuals(
     override val message: String,
@@ -322,7 +352,8 @@ class HelloToastVisuals(
     override val withDismissAction: Boolean = false,
     val durationMs: Long = resolveToastDurationMs(message, actionLabel),
     override val duration: SnackbarDuration = SnackbarDuration.Indefinite,
-    val semanticTypeOverride: ToastSemanticType? = null
+    val semanticTypeOverride: ToastSemanticType? = null,
+    val targetContactId: String? = null
 ) : SnackbarVisuals
 
 /**
@@ -335,7 +366,8 @@ suspend fun SnackbarHostState.showHelloToast(
     message: String,
     actionLabel: String? = null,
     durationMs: Long = resolveToastDurationMs(message, actionLabel),
-    semanticType: ToastSemanticType? = null
+    semanticType: ToastSemanticType? = null,
+    targetContactId: String? = null
 ): SnackbarResult {
     currentSnackbarData?.dismiss()
     val visuals = HelloToastVisuals(
@@ -343,7 +375,8 @@ suspend fun SnackbarHostState.showHelloToast(
         actionLabel = actionLabel,
         durationMs = durationMs,
         duration = SnackbarDuration.Indefinite,
-        semanticTypeOverride = semanticType
+        semanticTypeOverride = semanticType,
+        targetContactId = targetContactId
     )
     val result = withTimeoutOrNull(durationMs) {
         showSnackbar(visuals)
@@ -365,9 +398,12 @@ suspend fun SnackbarHostState.showHelloToast(
 fun HelloToastHost(
     hostState: SnackbarHostState,
     modifier: Modifier = Modifier,
-    isReducedMotion: Boolean = LocalReducedMotion.current
+    isReducedMotion: Boolean = LocalReducedMotion.current,
+    activeContactId: String? = null,
+    onToastBodyClick: ((String) -> Unit)? = null
 ) {
     val currentData = hostState.currentSnackbarData
+    val haptics = LocalHelloHaptics.current
     LaunchedEffect(currentData) {
         if (currentData != null) {
             val durationMs = when (currentData.visuals.duration) {
@@ -402,6 +438,14 @@ fun HelloToastHost(
                 val helloVisuals = snackbarData.visuals as? HelloToastVisuals
                 val durationMs = helloVisuals?.durationMs
                     ?: resolveToastDurationMs(message, actionLabel)
+                val tappableContactId = if (onToastBodyClick != null) {
+                    resolveToastTapTargetContactId(
+                        targetContactId = helloVisuals?.targetContactId,
+                        activeContactId = activeContactId
+                    )
+                } else {
+                    null
+                }
                 SwipeToDismissToastContainer(
                     dismissKey = snackbarData,
                     isReducedMotion = isReducedMotion,
@@ -412,7 +456,18 @@ fun HelloToastHost(
                         actionLabel = actionLabel,
                         durationMs = durationMs,
                         semanticTypeOverride = helloVisuals?.semanticTypeOverride,
-                        onAction = { if (!isDismissing) snackbarData.performAction() }
+                        onAction = { if (!isDismissing) snackbarData.performAction() },
+                        onBodyClick = if (tappableContactId != null && onToastBodyClick != null) {
+                            {
+                                if (!isDismissing) {
+                                    haptics.perform(SemanticHapticType.EDIT_ENTRY)
+                                    snackbarData.dismiss()
+                                    onToastBodyClick(tappableContactId)
+                                }
+                            }
+                        } else {
+                            null
+                        }
                     )
                 }
             }
@@ -566,6 +621,8 @@ fun HelloToastCountdownBar(
     }
 }
 
+const val TOAST_BODY_OPEN_PROFILE_LABEL = "Open profile"
+
 @Composable
 fun HelloToastPill(
     message: String,
@@ -574,17 +631,19 @@ fun HelloToastPill(
     durationMs: Long = resolveToastDurationMs(message, actionLabel),
     progressOverride: Float? = null,
     semanticTypeOverride: ToastSemanticType? = null,
-    onAction: () -> Unit = {}
+    onAction: () -> Unit = {},
+    onBodyClick: (() -> Unit)? = null
 ) {
     val semanticType = semanticTypeOverride ?: resolveToastSemanticType(message)
     val leadingIcon = when (semanticType) {
-        ToastSemanticType.ARCHIVE -> Icons.Rounded.Archive
-        ToastSemanticType.DELETE -> Icons.Rounded.Delete
-        ToastSemanticType.FAVORITE -> Icons.Rounded.Star
-        ToastSemanticType.ALERT -> Icons.Rounded.Info
-        ToastSemanticType.SAVED, ToastSemanticType.SUCCESS -> Icons.Rounded.CheckCircle
+        ToastSemanticType.ARCHIVE -> HelloIcons.Archive
+        ToastSemanticType.DELETE -> HelloIcons.Trash2
+        ToastSemanticType.FAVORITE -> HelloIcons.StarFilled
+        ToastSemanticType.ALERT -> HelloIcons.Info
+        ToastSemanticType.SAVED, ToastSemanticType.SUCCESS -> HelloIcons.CheckCircle
     }
     val progressColor = resolveProgressColor(semanticType)
+    val countdownBarColor = resolveToastCountdownBarColor(semanticType, MaterialTheme.colorScheme)
     val showCountdown = shouldShowToastCountdown(message, actionLabel, durationMs)
 
     val progressAnimatable = remember(message) { Animatable(1.0f) }
@@ -603,15 +662,71 @@ fun HelloToastPill(
     }
 
     val currentProgress = progressOverride ?: progressAnimatable.value
-    val pillShape = CircleShape
+    val pillShape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp)
 
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val toastBackground = if (isDark) Color(0xFFFFFFFF) else Color(0xFF121212)
-    val toastTextColor = if (isDark) Color(0xFF161616) else Color(0xFFFFFFFF)
-    val toastBorderColor = if (isDark) Color(0xFFE2E8F0) else Color(0xFF27272A)
-    val toastActionColor = if (isDark) Color(0xFF121212) else Color(0xFFFFFFFF)
+    val toastBackground = MaterialTheme.colorScheme.inverseSurface
+    val toastTextColor = MaterialTheme.colorScheme.inverseOnSurface
+    val toastBorderColor = MaterialTheme.colorScheme.outlineVariant
+    val toastActionColor = MaterialTheme.colorScheme.inverseOnSurface
 
     val hasAction = !actionLabel.isNullOrBlank()
+    val isBodyTappable = onBodyClick != null
+    val isReducedMotion = LocalReducedMotion.current
+    val bodyInteractionSource = remember { MutableInteractionSource() }
+    val isBodyPressed by bodyInteractionSource.collectIsPressedAsState()
+    val bodyScale by animateFloatAsState(
+        targetValue = if (isBodyTappable && isBodyPressed && !isReducedMotion) {
+            HelloToastMotionDefaults.SCALE_SUBTLE
+        } else {
+            1f
+        },
+        animationSpec = tween(
+            durationMillis = HelloToastMotionDefaults.ACTION_PRESS_DURATION_MS,
+            easing = HelloToastMotionDefaults.EASE_OUT
+        ),
+        label = "ToastBodyPressScale"
+    )
+    val messageStyle = MaterialTheme.typography.bodyMedium.copy(
+        fontWeight = FontWeight.Medium,
+        fontSize = 14.sp
+    )
+    val leadingVisualHeight = if (semanticType == ToastSemanticType.SAVED) 22.dp else 18.dp
+    val firstLineHeightDp = with(LocalDensity.current) { messageStyle.lineHeight.toDp() }
+    val (iconTopOffset, textTopOffset) = OpticalGeometry.firstLineAlignmentOffsets(
+        firstLineHeight = firstLineHeightDp,
+        iconSize = leadingVisualHeight
+    )
+    val toastContentPadding = if (hasAction) {
+        // Actionable toast houses a 48dp min-height button; keep total pill compact (~52dp)
+        androidx.compose.foundation.layout.PaddingValues(
+            start = 0.dp,
+            top = 2.dp,
+            end = 6.dp,
+            bottom = 2.dp
+        )
+    } else {
+        OpticalGeometry.iconLabelPillPadding(
+            verticalPadding = 11.dp,
+            horizontalPadding = 16.dp,
+            pillHeight = 42.dp,
+            iconSize = leadingVisualHeight,
+            cornerRadius = 21.dp,
+            contentHeight = firstLineHeightDp
+        )
+    }
+
+    val surfaceTapModifier = if (isBodyTappable && !hasAction) {
+        Modifier.clickable(
+            interactionSource = bodyInteractionSource,
+            indication = null,
+            onClickLabel = TOAST_BODY_OPEN_PROFILE_LABEL,
+            onClick = { onBodyClick?.invoke() }
+        )
+    } else {
+        Modifier.pointerInput(Unit) {
+            detectTapGestures { /* absorb taps on the pill body without TalkBack click semantics */ }
+        }
+    }
 
     Surface(
         shape = pillShape,
@@ -623,6 +738,10 @@ fun HelloToastPill(
         ),
         modifier = modifier
             .padding(horizontal = 24.dp)
+            .graphicsLayer {
+                scaleX = bodyScale
+                scaleY = bodyScale
+            }
             .shadow(
                 elevation = 4.dp,
                 shape = pillShape,
@@ -631,6 +750,7 @@ fun HelloToastPill(
             )
             .clip(pillShape)
             .widthIn(max = 380.dp)
+            .then(surfaceTapModifier)
             .testTag(TOAST_PILL_TEST_TAG)
     ) {
         Box(
@@ -642,46 +762,80 @@ fun HelloToastPill(
                 modifier = if (hasAction) {
                     Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 11.dp)
+                        .padding(toastContentPadding)
                 } else {
-                    Modifier.padding(horizontal = 16.dp, vertical = 11.dp)
+                    Modifier.padding(toastContentPadding)
                 }
             ) {
-                if (semanticType == ToastSemanticType.SAVED) {
-                    AnimatedHelloMark(
-                        mode = HelloMarkAnimationMode.SAVED,
-                        width = 22.dp,
-                        color = toastTextColor,
-                        contentDescription = null,
-                        playKey = message
-                    )
+                // Inner Row locks leading icon onto line 1 when message wraps to 2 lines,
+                // while remaining vertically centered against any trailing action button.
+                val bodyTapModifier = if (isBodyTappable && hasAction) {
+                    Modifier
+                        .heightIn(min = 48.dp)
+                        .clickable(
+                            interactionSource = bodyInteractionSource,
+                            indication = null,
+                            onClickLabel = TOAST_BODY_OPEN_PROFILE_LABEL,
+                            onClick = { onBodyClick?.invoke() }
+                        )
                 } else {
-                    val resolvedIconTint = when (semanticType) {
-                        ToastSemanticType.DELETE, ToastSemanticType.ALERT -> progressColor
-                        ToastSemanticType.ARCHIVE, ToastSemanticType.FAVORITE, ToastSemanticType.SUCCESS, ToastSemanticType.SAVED -> toastTextColor
+                    Modifier
+                }
+                Box(
+                    contentAlignment = Alignment.CenterStart,
+                    modifier = Modifier
+                        .weight(1f, fill = hasAction)
+                        .then(bodyTapModifier)
+                        .then(
+                            if (hasAction) {
+                                Modifier.padding(start = 14.dp, top = 9.dp, bottom = 9.dp)
+                            } else {
+                                Modifier
+                            }
+                        )
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        if (semanticType == ToastSemanticType.SAVED) {
+                            AnimatedHelloMark(
+                                mode = HelloMarkAnimationMode.SAVED,
+                                width = 22.dp,
+                                color = toastTextColor,
+                                contentDescription = null,
+                                playKey = message,
+                                modifier = Modifier.padding(top = iconTopOffset)
+                            )
+                        } else {
+                            val resolvedIconTint = when (semanticType) {
+                                ToastSemanticType.DELETE, ToastSemanticType.ALERT -> progressColor
+                                ToastSemanticType.ARCHIVE, ToastSemanticType.FAVORITE, ToastSemanticType.SUCCESS, ToastSemanticType.SAVED -> toastTextColor
+                            }
+                            Icon(
+                                imageVector = leadingIcon,
+                                contentDescription = null,
+                                tint = resolvedIconTint,
+                                modifier = Modifier
+                                    .padding(top = iconTopOffset)
+                                    .size(leadingVisualHeight)
+                            )
+                        }
+
+                        Text(
+                            text = message,
+                            style = messageStyle,
+                            color = toastTextColor,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .padding(top = textTopOffset)
+                                .weight(1f, fill = hasAction)
+                        )
                     }
-                    Icon(
-                        imageVector = leadingIcon,
-                        contentDescription = null,
-                        tint = resolvedIconTint,
-                        modifier = Modifier.size(18.dp)
-                    )
                 }
 
-                Text(
-                    text = message,
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 14.sp
-                    ),
-                    color = toastTextColor,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = hasAction)
-                )
-
                 if (hasAction) {
-                    val isReducedMotion = LocalReducedMotion.current
                     val actionInteractionSource = remember { MutableInteractionSource() }
                     val isActionPressed by actionInteractionSource.collectIsPressedAsState()
                     val actionScale by animateFloatAsState(
@@ -699,7 +853,7 @@ fun HelloToastPill(
                                 scaleX = actionScale
                                 scaleY = actionScale
                             }
-                            .heightIn(min = 32.dp)
+                            .heightIn(min = 48.dp)
                             .clip(CircleShape)
                             .clickable(
                                 interactionSource = actionInteractionSource,
@@ -723,7 +877,7 @@ fun HelloToastPill(
             if (showCountdown) {
                 HelloToastCountdownBar(
                     progress = currentProgress,
-                    color = progressColor,
+                    color = countdownBarColor,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()

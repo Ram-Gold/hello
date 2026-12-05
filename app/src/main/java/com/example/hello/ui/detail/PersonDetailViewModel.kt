@@ -192,7 +192,7 @@ class PersonDetailViewModel(
                 if (toDelete.isNotEmpty()) {
                     repository.deleteEncounters(toDelete)
                     val count = toDelete.size
-                    val message = "Deleted $count encounter${if (count > 1) "s" else ""}"
+                    val message = "Deleted $count ${if (count > 1) "memories" else "memory"}"
                     _uiState.update { current ->
                         current.copy(
                             selectedEncounterIds = emptySet(),
@@ -205,7 +205,7 @@ class PersonDetailViewModel(
             }
             PersonDetailUiEvent.OnUndoDeleteEncounter -> {
                 if (repository.undoLastDeleteEncounters()) {
-                    _uiState.update { it.copy(userMessage = "Encounter restored", undoKind = PersonDetailUndoKind.NONE) }
+                    _uiState.update { it.copy(userMessage = "Memory restored", undoKind = PersonDetailUndoKind.NONE) }
                 }
             }
             PersonDetailUiEvent.OnOpenCreateReminderSheet -> {

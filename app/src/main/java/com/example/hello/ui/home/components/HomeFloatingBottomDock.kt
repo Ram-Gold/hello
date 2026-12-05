@@ -17,9 +17,10 @@ import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,13 +38,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.EditNote
-import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.NotificationsNone
-import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -52,19 +46,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
@@ -78,10 +74,13 @@ import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -94,6 +93,7 @@ import androidx.compose.ui.unit.dp
 import com.example.hello.domain.model.HomeNavTab
 import com.example.hello.domain.model.SpeedDialAction
 import com.example.hello.ui.components.LocalReducedMotion
+import com.example.hello.ui.components.OpticalGeometry
 import com.example.hello.ui.haptics.LocalHelloHaptics
 import com.example.hello.ui.haptics.SemanticHapticType
 import com.example.hello.ui.theme.HelloTheme
@@ -104,9 +104,29 @@ import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import com.example.hello.ui.components.HelloIcons
 
 private const val BLUR_QUANTIZATION_STEP_PX = 0.25f
 private const val BLUR_CACHE_MAX_ENTRIES = 128
+private val DOCK_CAPSULE_SHAPE = RoundedCornerShape(30.dp)
+private val DOCK_TAB_SLOT_SHAPE = RoundedCornerShape(25.dp)
+
+/**
+ * Enables offscreen GPU compositing only while a feathered label reveal is mid-transition,
+ * keeping resting states (0f and 1f) on automatic compositing with zero permanent RenderTarget overhead (RAM-149).
+ */
+internal fun shouldUseOffscreenFeatherLayer(revealWeight: Float): Boolean =
+    revealWeight in 0.001f..0.999f
+
+/**
+ * Resolves the accessible tab name for each Floating Bottom Dock destination (RAM-149).
+ */
+internal fun resolveDockTabAccessibilityLabel(tab: HomeNavTab, peopleTabLabel: String): String =
+    when (tab) {
+        HomeNavTab.HOME -> HomeNavTab.HOME.label
+        HomeNavTab.PEOPLE -> peopleTabLabel.ifBlank { HomeNavTab.PEOPLE.label }
+        HomeNavTab.TIMELINE -> HomeNavTab.TIMELINE.label
+    }
 
 private val decalBlurEffectCache = object : LinkedHashMap<Int, BlurEffect>(32, 0.75f, true) {
     override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, BlurEffect>?): Boolean {
@@ -134,8 +154,11 @@ fun HomeFloatingBottomDock(
     modifier: Modifier = Modifier,
     peopleTabLabel: String = "People",
     addContactLabel: String = "Add Contact",
-    pillAnimationSpec: AnimationSpec<Float> = MotionTokens.tabTransitionTween(),
+    pillAnimationSpec: AnimationSpec<Float> = MotionTokens.dockInteractiveSpring(),
     overridePillProgress: Float? = null,
+    onTabDragProgressChanged: (Float?) -> Unit = {},
+    onTabDragEnd: (HomeNavTab?) -> Unit = {},
+    onTabDragReleaseVelocity: (Float) -> Unit = {},
     profileMorphProgressProvider: () -> Float = { 0f },
     isProfileMorphReversing: () -> Boolean = { false },
     isProfileEncounterMode: Boolean = false,
@@ -148,7 +171,7 @@ fun HomeFloatingBottomDock(
     // 1. Organic Floating Pill Navigation Dock with Draw-Phase Clip-Path Reveal & In-Place Profile Morph (ADR-0034)
     val haptics = LocalHelloHaptics.current
     val isReducedMotion = LocalReducedMotion.current
-    val isDark = isSystemInDarkTheme()
+    val isDark = com.example.hello.ui.theme.LocalIsDarkTheme.current
     val warmShadowAmbient = if (isDark) Color(0x80000000) else DockMotionConfig.WARM_SHADOW_AMBIENT
     val warmShadowSpot = if (isDark) Color(0xB3000000) else DockMotionConfig.WARM_SHADOW_SPOT
 
@@ -156,7 +179,7 @@ fun HomeFloatingBottomDock(
         Modifier.border(
             width = 1.dp,
             color = MaterialTheme.colorScheme.outlineVariant,
-            shape = RoundedCornerShape(30.dp)
+            shape = DOCK_CAPSULE_SHAPE
         )
     } else {
         Modifier
@@ -170,27 +193,73 @@ fun HomeFloatingBottomDock(
         DockMotionConfig.calculateTotalDockFootprintWidthDp(dimensions.dockWidthDp)
     }
 
-    // Separate Rounded-Square Quick-Add FAB with matching elevation & ease-out rotation (snaps under reduced motion)
-    val fabRotation by animateFloatAsState(
-        targetValue = if (isSpeedDialOpen && !isProfileEncounterMode) 45f else 0f,
-        animationSpec = if (isReducedMotion) snap() else tween(durationMillis = 200, easing = MotionTokens.StrongEaseOut),
-        label = "fabRotate"
+    // Share one cached ProfileMorphState calculation across sibling layout/draw/graphicsLayer readers per frame (RAM-149)
+    val morphStateProvider: () -> ProfileMorphState = remember(
+        dimensions.dockWidthDp,
+        profileMorphProgressProvider,
+        isProfileMorphReversing
+    ) {
+        var lastProgress = Float.NaN
+        var lastReversing = false
+        var cachedState: ProfileMorphState? = null
+        val dockWidthFloat = dimensions.dockWidthDp.toFloat()
+        val provider: () -> ProfileMorphState = {
+            val progress = profileMorphProgressProvider()
+            val reversing = isProfileMorphReversing()
+            val existing = cachedState
+            if (existing != null && progress == lastProgress && reversing == lastReversing) {
+                existing
+            } else {
+                val computed = DockMotionConfig.calculateProfileMorphState(
+                    progress = progress,
+                    dockWidthDp = dockWidthFloat,
+                    isReversing = reversing
+                )
+                lastProgress = progress
+                lastReversing = reversing
+                cachedState = computed
+                computed
+            }
+        }
+        provider
+    }
+
+    // Material 3 rounded-square Quick-Add FAB morphing smoothly to a full circle when Speed Dial opens (ADR-0045)
+    val isSpeedDialVisualOpen = isSpeedDialOpen && !isProfileEncounterMode
+    val speedDialMorphProgressState = animateFloatAsState(
+        targetValue = if (isSpeedDialVisualOpen) 1f else 0f,
+        animationSpec = if (isReducedMotion) {
+            snap()
+        } else {
+            tween(
+                durationMillis = DockMotionConfig.SPEED_DIAL_FAB_MORPH_DURATION_MS,
+                easing = MotionTokens.StrongEaseOut
+            )
+        },
+        label = "speedDialFabMorph"
     )
 
-    val morphPillShape = remember(dimensions.dockWidthDp, profileMorphProgressProvider, isProfileMorphReversing) {
+    val morphPillShape = remember(
+        morphStateProvider,
+        speedDialMorphProgressState
+    ) {
         object : Shape {
             override fun createOutline(
                 size: Size,
                 layoutDirection: LayoutDirection,
                 density: Density
             ): Outline {
-                val state = DockMotionConfig.calculateProfileMorphState(
-                    progress = profileMorphProgressProvider(),
-                    dockWidthDp = dimensions.dockWidthDp.toFloat(),
-                    isReversing = isProfileMorphReversing()
+                val state = morphStateProvider()
+                val cornerFraction = DockMotionConfig.calculateFabCornerFraction(
+                    speedDialProgress = speedDialMorphProgressState.value,
+                    profileMorphCornerRadiusDp = state.pillCornerRadiusDp,
+                    pillHeightDp = state.pillHeightDp
                 )
-                val radiusPx = with(density) { state.pillCornerRadiusDp.dp.toPx() }
-                    .coerceAtMost(minOf(size.width, size.height) / 2f)
+                val radiusPx = DockMotionConfig.calculateFabCornerRadiusPx(
+                    widthPx = size.width,
+                    heightPx = size.height,
+                    cornerFraction = cornerFraction
+                )
                 return Outline.Rounded(
                     RoundRect(
                         left = 0f,
@@ -372,8 +441,8 @@ fun HomeFloatingBottomDock(
             ) {
                 Column(horizontalAlignment = Alignment.End) {
                     SpeedDialChip(
-                        label = "Met Again",
-                        icon = Icons.Rounded.EditNote,
+                        label = "Add Memory",
+                        icon = HelloIcons.Edit,
                         onClick = {
                             haptics.perform(SemanticHapticType.MODE_TOGGLE)
                             onSpeedDialAction(SpeedDialAction.LOG_ENCOUNTER)
@@ -406,7 +475,7 @@ fun HomeFloatingBottomDock(
                 Column(horizontalAlignment = Alignment.End) {
                     SpeedDialChip(
                         label = addContactLabel,
-                        icon = Icons.Rounded.PersonAdd,
+                        icon = HelloIcons.UserPlus,
                         onClick = {
                             haptics.perform(SemanticHapticType.MODE_TOGGLE)
                             onSpeedDialAction(SpeedDialAction.NEW_CONTACT)
@@ -455,7 +524,9 @@ fun HomeFloatingBottomDock(
             Layout(
                 content = {
                     // Child 0: Single Continuous Left Capsule (3-Tab Navigation Pill <-> Profile Reminder Pill)
-                    // Stays 100% solid & sharp while contracting 1:1 with the right pill (locked 14dp gap)
+                    // Stays 100% solid & sharp while contracting 1:1 with the right pill (locked 14dp gap),
+                    // and dims cleanly behind a scrim overlay when the Speed Dial opens (ADR-0045)
+                    val speedDialScrimColor = MaterialTheme.colorScheme.scrim
                     Box(
                         modifier = Modifier
                             .graphicsLayer {
@@ -464,12 +535,13 @@ fun HomeFloatingBottomDock(
                                 } else {
                                     1f
                                 }
+                                val speedDialDimProgress = if (isProfileEncounterMode) 0f else speedDialMorphProgressState.value
                                 scaleX = pressScale
                                 scaleY = pressScale
-                                shadowElevation = DockMotionConfig.DOCK_SHADOW_ELEVATION_DP.dp.toPx()
+                                shadowElevation = (DockMotionConfig.DOCK_SHADOW_ELEVATION_DP * (1f - 0.5f * speedDialDimProgress)).dp.toPx()
                                 ambientShadowColor = warmShadowAmbient
                                 spotShadowColor = warmShadowSpot
-                                shape = RoundedCornerShape(30.dp)
+                                shape = DOCK_CAPSULE_SHAPE
                                 clip = true
                             }
                             .background(reminderSurfaceColor)
@@ -483,11 +555,7 @@ fun HomeFloatingBottomDock(
                                 .width(dimensions.dockWidthDp.dp)
                                 .fillMaxHeight()
                                 .graphicsLayer {
-                                    val morphState = DockMotionConfig.calculateProfileMorphState(
-                                        progress = profileMorphProgressProvider(),
-                                        dockWidthDp = dimensions.dockWidthDp.toFloat(),
-                                        isReversing = isProfileMorphReversing()
-                                    )
+                                    val morphState = morphStateProvider()
                                     alpha = morphState.navPillAlpha
                                     translationX = if (isReducedMotion) 0f else morphState.navPillSlideOffsetDp.dp.toPx()
                                     compositingStrategy = if (morphState.navPillAlpha in 0.001f..0.999f) {
@@ -505,39 +573,42 @@ fun HomeFloatingBottomDock(
                                         }
                                     }
                                 }
-                                .drawWithContent {
-                                    drawContent()
-                                    val morphState = DockMotionConfig.calculateProfileMorphState(
-                                        progress = profileMorphProgressProvider(),
-                                        dockWidthDp = dimensions.dockWidthDp.toFloat(),
-                                        isReversing = isProfileMorphReversing()
-                                    )
-                                    if (morphState.navPillAlpha in 0.001f..0.999f && size.width > 1f) {
-                                        val featherPx = DockMotionConfig.PROFILE_MORPH_LABEL_FEATHER_DP.dp.toPx()
-                                            .coerceAtMost(size.width * 0.45f)
-                                        val colorStops = if (isProfileMorphReversing()) {
-                                            val fadeEnd = (featherPx / size.width).coerceIn(0f, 1f)
-                                            arrayOf(
-                                                0.0f to Color.Transparent,
-                                                fadeEnd to Color.Black,
-                                                1.0f to Color.Black
-                                            )
-                                        } else {
-                                            val fadeStart = ((size.width - featherPx) / size.width).coerceIn(0f, 1f)
-                                            arrayOf(
+                                .drawWithCache {
+                                    val featherPx = DockMotionConfig.PROFILE_MORPH_LABEL_FEATHER_DP.dp.toPx()
+                                        .coerceAtMost(size.width * 0.45f)
+                                    val forwardBrush = if (size.width > 1f) {
+                                        val fadeStart = ((size.width - featherPx) / size.width).coerceIn(0f, 1f)
+                                        Brush.horizontalGradient(
+                                            colorStops = arrayOf(
                                                 0.0f to Color.Black,
                                                 fadeStart to Color.Black,
                                                 1.0f to Color.Transparent
-                                            )
-                                        }
-                                        drawRect(
-                                            brush = Brush.horizontalGradient(
-                                                colorStops = colorStops,
-                                                startX = 0f,
-                                                endX = size.width
                                             ),
-                                            blendMode = BlendMode.DstIn
+                                            startX = 0f,
+                                            endX = size.width
                                         )
+                                    } else null
+                                    val reverseBrush = if (size.width > 1f) {
+                                        val fadeEnd = (featherPx / size.width).coerceIn(0f, 1f)
+                                        Brush.horizontalGradient(
+                                            colorStops = arrayOf(
+                                                0.0f to Color.Transparent,
+                                                fadeEnd to Color.Black,
+                                                1.0f to Color.Black
+                                            ),
+                                            startX = 0f,
+                                            endX = size.width
+                                        )
+                                    } else null
+                                    onDrawWithContent {
+                                        drawContent()
+                                        val morphState = morphStateProvider()
+                                        if (morphState.navPillAlpha in 0.001f..0.999f) {
+                                            val maskBrush = if (isProfileMorphReversing()) reverseBrush else forwardBrush
+                                            if (maskBrush != null) {
+                                                drawRect(brush = maskBrush, blendMode = BlendMode.DstIn)
+                                            }
+                                        }
                                     }
                                 }
                         ) {
@@ -550,7 +621,13 @@ fun HomeFloatingBottomDock(
                                 isSpeedDialOpen = isSpeedDialOpen,
                                 onToggleSpeedDial = onToggleSpeedDial,
                                 onTabSelect = onTabSelect,
-                                isInteractive = !isProfileEncounterMode
+                                onTabDragProgressChanged = onTabDragProgressChanged,
+                                onTabDragEnd = onTabDragEnd,
+                                onTabDragReleaseVelocity = onTabDragReleaseVelocity,
+                                profileMorphProgressProvider = profileMorphProgressProvider,
+                                isDark = isDark,
+                                isReducedMotion = isReducedMotion,
+                                isInteractive = !isProfileEncounterMode && !isSpeedDialOpen
                             )
                         }
 
@@ -616,11 +693,7 @@ fun HomeFloatingBottomDock(
                         ) {
                             Box(
                                 modifier = Modifier.graphicsLayer {
-                                    val morphState = DockMotionConfig.calculateProfileMorphState(
-                                        progress = profileMorphProgressProvider(),
-                                        dockWidthDp = dimensions.dockWidthDp.toFloat(),
-                                        isReversing = isProfileMorphReversing()
-                                    )
+                                    val morphState = morphStateProvider()
                                     val contentScale = if (isReducedMotion) 1f else morphState.reminderPillScale
                                     alpha = morphState.reminderPillAlpha
                                     translationX = if (isReducedMotion) 0f else morphState.reminderPillSlideOffsetDp.dp.toPx()
@@ -647,35 +720,56 @@ fun HomeFloatingBottomDock(
                                     activeDotColor = MaterialTheme.colorScheme.primary,
                                     isReducedMotion = isReducedMotion,
                                     labelStateProvider = {
-                                        val s = DockMotionConfig.calculateProfileMorphState(
-                                            progress = profileMorphProgressProvider(),
-                                            dockWidthDp = dimensions.dockWidthDp.toFloat(),
-                                            isReversing = isProfileMorphReversing()
-                                        )
+                                        val s = morphStateProvider()
                                         Triple(s.reminderLabelRevealWeight, s.reminderLabelAlpha, s.reminderLabelSlideOffsetDp)
                                     }
                                 )
                             }
                         }
+
+                        // Speed Dial dimming scrim & tap-to-dismiss interceptor over the 3-tab navigation pill (ADR-0045)
+                        if (!isProfileEncounterMode) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .drawBehind {
+                                        val scrimAlpha = DockMotionConfig.calculateSpeedDialNavDimScrimAlpha(
+                                            speedDialMorphProgressState.value
+                                        )
+                                        if (scrimAlpha > 0.001f) {
+                                            drawRect(color = speedDialScrimColor.copy(alpha = scrimAlpha))
+                                        }
+                                    }
+                                    .then(
+                                        if (isSpeedDialVisualOpen) {
+                                            Modifier
+                                                .semantics {
+                                                    role = Role.Button
+                                                    contentDescription = "Close speed dial"
+                                                }
+                                                .clickable(
+                                                    interactionSource = remember { MutableInteractionSource() },
+                                                    indication = null,
+                                                    onClick = onToggleSpeedDial
+                                                )
+                                        } else {
+                                            Modifier
+                                        }
+                                    )
+                            )
+                        }
                     }
 
-                    // Child 1: 100% Solid Opaque Right-Anchored '+' Pill (sweeps right-to-left at locked 60dp height, unchanged)
+                    // Child 1: 100% Solid Opaque Right-Anchored '+' Pill (M3 rounded square -> circle on Speed Dial, ADR-0045)
                     Box(
                         modifier = Modifier
                             .graphicsLayer {
-                                val morphState = DockMotionConfig.calculateProfileMorphState(
-                                    progress = profileMorphProgressProvider(),
-                                    dockWidthDp = dimensions.dockWidthDp.toFloat(),
-                                    isReversing = isProfileMorphReversing()
-                                )
-                                val maxRadiusDp = minOf(morphState.pillWidthDp, morphState.pillHeightDp) / 2f
-                                val radiusDp = morphState.pillCornerRadiusDp.coerceAtMost(maxRadiusDp)
                                 scaleX = actionPressScale
                                 scaleY = actionPressScale
                                 shadowElevation = DockMotionConfig.DOCK_SHADOW_ELEVATION_DP.dp.toPx()
                                 ambientShadowColor = warmShadowAmbient
                                 spotShadowColor = warmShadowSpot
-                                shape = RoundedCornerShape(radiusDp.dp)
+                                shape = morphPillShape
                                 clip = true
                             }
                             .background(primaryPillColor)
@@ -683,9 +777,9 @@ fun HomeFloatingBottomDock(
                             .semantics {
                                 role = Role.Button
                                 contentDescription = when {
-                                    isProfileEncounterMode -> "${DockMotionConfig.PROFILE_ENCOUNTER_PILL_LABEL} Log encounter"
-                                    isSpeedDialOpen -> "Close speed dial"
-                                    else -> "Quick capture"
+                                    isProfileEncounterMode -> DockMotionConfig.PROFILE_ENCOUNTER_PILL_LABEL
+                                    isSpeedDialOpen -> "Close add menu"
+                                    else -> "Add"
                                 }
                             }
                             .clickable(
@@ -703,7 +797,7 @@ fun HomeFloatingBottomDock(
                         contentAlignment = Alignment.Center
                     ) {
                         MorphActionPillContent(
-                            fabRotation = fabRotation,
+                            speedDialMorphProgressProvider = { speedDialMorphProgressState.value },
                             profileMorphProgressProvider = profileMorphProgressProvider,
                             isProfileMorphReversing = isProfileMorphReversing,
                             dockWidthDp = dimensions.dockWidthDp.toFloat(),
@@ -715,11 +809,7 @@ fun HomeFloatingBottomDock(
                     .width(totalFootprintWidthDp.dp)
                     .height(DockMotionConfig.DOCK_HEIGHT_DP.dp)
             ) { measurables, constraints ->
-                val morphState = DockMotionConfig.calculateProfileMorphState(
-                    progress = profileMorphProgressProvider(),
-                    dockWidthDp = dimensions.dockWidthDp.toFloat(),
-                    isReversing = isProfileMorphReversing()
-                )
+                val morphState = morphStateProvider()
                 val gapPx = DockMotionConfig.DOCK_FAB_GAP_DP.dp.roundToPx()
                 val pillWidthPx = morphState.pillWidthDp.dp.roundToPx().coerceIn(1, constraints.maxWidth)
                 val pillHeightPx = morphState.pillHeightDp.dp.roundToPx().coerceIn(1, constraints.maxHeight)
@@ -745,7 +835,7 @@ fun HomeFloatingBottomDock(
 
 @Composable
 private fun MorphActionPillContent(
-    fabRotation: Float,
+    speedDialMorphProgressProvider: () -> Float,
     profileMorphProgressProvider: () -> Float,
     isProfileMorphReversing: () -> Boolean,
     dockWidthDp: Float,
@@ -756,7 +846,7 @@ private fun MorphActionPillContent(
         horizontalArrangement = Arrangement.Center
     ) {
         Icon(
-            imageVector = Icons.Rounded.Add,
+            imageVector = HelloIcons.Plus,
             contentDescription = null,
             tint = contentColor,
             modifier = Modifier
@@ -771,7 +861,7 @@ private fun MorphActionPillContent(
                     val scale = state.plusIconSizeDp / 24f
                     scaleX = scale
                     scaleY = scale
-                    rotationZ = fabRotation * (1f - progress)
+                    rotationZ = (45f * speedDialMorphProgressProvider().coerceIn(0f, 1f)) * (1f - progress)
                 }
         )
 
@@ -822,28 +912,34 @@ private fun FeatheredRevealLabel(
         },
         modifier = Modifier
             .graphicsLayer {
-                compositingStrategy = CompositingStrategy.Offscreen
+                compositingStrategy = if (shouldUseOffscreenFeatherLayer(stateProvider().first)) {
+                    CompositingStrategy.Offscreen
+                } else {
+                    CompositingStrategy.Auto
+                }
                 clip = true
             }
-            .drawWithContent {
-                drawContent()
-                val revealWeight = stateProvider().first
-                if (revealWeight in 0.001f..0.999f && size.width > 1f) {
+            .drawWithCache {
+                val featherBrush = if (size.width > 1f) {
                     val featherPx = DockMotionConfig.PROFILE_MORPH_LABEL_FEATHER_DP.dp.toPx()
                         .coerceAtMost(size.width * 0.6f)
                     val fadeStart = ((size.width - featherPx) / size.width).coerceIn(0f, 1f)
-                    drawRect(
-                        brush = Brush.horizontalGradient(
-                            colorStops = arrayOf(
-                                0.0f to Color.Black,
-                                fadeStart to Color.Black,
-                                1.0f to Color.Transparent
-                            ),
-                            startX = 0f,
-                            endX = size.width
+                    Brush.horizontalGradient(
+                        colorStops = arrayOf(
+                            0.0f to Color.Black,
+                            fadeStart to Color.Black,
+                            1.0f to Color.Transparent
                         ),
-                        blendMode = BlendMode.DstIn
+                        startX = 0f,
+                        endX = size.width
                     )
+                } else null
+                onDrawWithContent {
+                    drawContent()
+                    val revealWeight = stateProvider().first
+                    if (shouldUseOffscreenFeatherLayer(revealWeight) && featherBrush != null) {
+                        drawRect(brush = featherBrush, blendMode = BlendMode.DstIn)
+                    }
                 }
             }
     ) { measurables, constraints ->
@@ -934,7 +1030,7 @@ private fun ProfileReminderPillContent(
                 ) {
                     if (showOutlineBell) {
                         Icon(
-                            imageVector = Icons.Rounded.NotificationsNone,
+                            imageVector = HelloIcons.Bell,
                             contentDescription = null,
                             tint = contentColor,
                             modifier = Modifier
@@ -960,7 +1056,7 @@ private fun ProfileReminderPillContent(
                     }
                     if (showFilledBell) {
                         Icon(
-                            imageVector = Icons.Rounded.NotificationsActive,
+                            imageVector = HelloIcons.BellRing,
                             contentDescription = null,
                             tint = contentColor,
                             modifier = Modifier
@@ -1034,7 +1130,7 @@ private fun ProfileReminderPillContent(
                 }
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Check,
+                    imageVector = HelloIcons.Check,
                     contentDescription = null,
                     tint = contentColor,
                     modifier = Modifier.size(18.dp)
@@ -1064,74 +1160,365 @@ private fun DockTabsLayer(
     isSpeedDialOpen: Boolean,
     onToggleSpeedDial: () -> Unit,
     onTabSelect: (HomeNavTab) -> Unit,
+    onTabDragProgressChanged: (Float?) -> Unit = {},
+    onTabDragEnd: (HomeNavTab?) -> Unit = {},
+    onTabDragReleaseVelocity: (Float) -> Unit = {},
+    profileMorphProgressProvider: () -> Float = { 0f },
+    isDark: Boolean = com.example.hello.ui.theme.LocalIsDarkTheme.current,
+    isReducedMotion: Boolean = LocalReducedMotion.current,
     isInteractive: Boolean = true
 ) {
-    val targetProgress = when (selectedTab) {
-        HomeNavTab.HOME -> 0f
-        HomeNavTab.PEOPLE -> 1f
-        HomeNavTab.TIMELINE -> 2f
-    }
+    val haptics = LocalHelloHaptics.current
+    val coroutineScope = rememberCoroutineScope()
+    val targetProgress = DockMotionConfig.tabToProgress(selectedTab)
     var lastStableTab by remember { mutableStateOf(selectedTab) }
     var previousTab by remember { mutableStateOf(selectedTab) }
     if (lastStableTab != selectedTab) {
         previousTab = lastStableTab
         lastStableTab = selectedTab
     }
+
+    var isDragging by remember { mutableStateOf(false) }
+    var pressedTab by remember { mutableStateOf<HomeNavTab?>(null) }
+    var wasDragTransition by remember { mutableStateOf(false) }
+    var pendingReleaseVelocity by remember { mutableStateOf<Float?>(null) }
+
     val pillAnimatable = remember { Animatable(targetProgress) }
     LaunchedEffect(overridePillProgress) {
         if (overridePillProgress != null) {
+            pressedTab = null
+            if (isDragging) {
+                isDragging = false
+                onTabDragEnd(null)
+            }
+            pendingReleaseVelocity = null
+            wasDragTransition = false
             pillAnimatable.snapTo(overridePillProgress.coerceIn(0f, 2f))
         }
     }
-    LaunchedEffect(targetProgress, overridePillProgress, pillAnimationSpec) {
-        if (overridePillProgress == null && pillAnimatable.targetValue != targetProgress) {
-            pillAnimatable.animateTo(targetProgress, animationSpec = pillAnimationSpec)
+    LaunchedEffect(isInteractive) {
+        if (!isInteractive) {
+            pressedTab = null
+        }
+    }
+    LaunchedEffect(targetProgress, overridePillProgress, isDragging, pillAnimationSpec, isReducedMotion) {
+        if (overridePillProgress == null && !isDragging) {
+            val handoffVelocity = pendingReleaseVelocity
+            pendingReleaseVelocity = null
+            if (pillAnimatable.value != targetProgress ||
+                pillAnimatable.targetValue != targetProgress ||
+                (handoffVelocity != null && kotlin.math.abs(handoffVelocity) > 0.001f)
+            ) {
+                if (isReducedMotion) {
+                    pillAnimatable.snapTo(targetProgress)
+                } else if (handoffVelocity != null) {
+                    pillAnimatable.animateTo(
+                        targetValue = targetProgress,
+                        animationSpec = pillAnimationSpec,
+                        initialVelocity = handoffVelocity
+                    )
+                } else {
+                    // Omit initialVelocity on tap so mid-flight interruptions preserve live Animatable.velocity
+                    pillAnimatable.animateTo(
+                        targetValue = targetProgress,
+                        animationSpec = pillAnimationSpec
+                    )
+                }
+            }
             previousTab = selectedTab
+            wasDragTransition = false
         }
     }
     val pillProgressState = pillAnimatable.asState()
     val transitionFromTab = if (overridePillProgress != null) selectedTab else previousTab
     val transitionToTab = if (overridePillProgress != null) HomeNavTab.HOME else selectedTab
 
-    val touchSlot0WidthDp = if (selectedTab == HomeNavTab.HOME) dimensions.activePillWidthDp else dimensions.inactiveSlotWidthDp
-    val touchSlot1WidthDp = if (selectedTab == HomeNavTab.PEOPLE) dimensions.activePillWidthDp else dimensions.inactiveSlotWidthDp
-    val touchSlot2WidthDp = if (selectedTab == HomeNavTab.TIMELINE) dimensions.activePillWidthDp else dimensions.inactiveSlotWidthDp
+    val isActivePillPressedOrDragged = isDragging || (pressedTab != null && pressedTab == selectedTab)
+    val pillDragScaleState = animateFloatAsState(
+        targetValue = if (isActivePillPressedOrDragged && !isReducedMotion) DockMotionConfig.PILL_DRAG_SCALE else 1f,
+        animationSpec = if (isReducedMotion) {
+            snap()
+        } else if (isActivePillPressedOrDragged) {
+            tween(durationMillis = DockMotionConfig.TAB_PRESS_IN_DURATION_MS, easing = MotionTokens.StrongEaseOut)
+        } else {
+            tween(durationMillis = DockMotionConfig.TAB_PRESS_RELEASE_DURATION_MS, easing = MotionTokens.StrongEaseOut)
+        },
+        label = "dockPillDragScale"
+    )
+    val pillShadowElevationState = animateFloatAsState(
+        targetValue = if (isDragging && !isReducedMotion) {
+            DockMotionConfig.PILL_DRAG_SHADOW_ELEVATION_DP
+        } else {
+            DockMotionConfig.PILL_REST_SHADOW_ELEVATION_DP
+        },
+        animationSpec = if (isReducedMotion) snap() else tween(durationMillis = 140, easing = MotionTokens.StrongEaseOut),
+        label = "dockPillShadowElevation"
+    )
+
+    val latestSelectedTab by rememberUpdatedState(selectedTab)
+    val latestOverridePillProgress by rememberUpdatedState(overridePillProgress)
+    val latestIsSpeedDialOpen by rememberUpdatedState(isSpeedDialOpen)
+    val latestOnToggleSpeedDial by rememberUpdatedState(onToggleSpeedDial)
+    val latestOnTabSelect by rememberUpdatedState(onTabSelect)
+    val latestOnTabDragProgress by rememberUpdatedState(onTabDragProgressChanged)
+    val latestOnTabDragEnd by rememberUpdatedState(onTabDragEnd)
+    val latestOnTabDragReleaseVelocity by rememberUpdatedState(onTabDragReleaseVelocity)
+    val latestHaptics by rememberUpdatedState(haptics)
+    val latestIsInteractive by rememberUpdatedState(isInteractive)
+    val latestProfileMorphProvider by rememberUpdatedState(profileMorphProgressProvider)
+
+    val (touchSlot0WidthDp, touchSlot1WidthDp, touchSlot2WidthDp) = remember(dimensions, selectedTab) {
+        DockMotionConfig.calculateThreeTabOpticalSlotWidths(
+            dimensions = dimensions,
+            progress = DockMotionConfig.tabToProgress(selectedTab)
+        )
+    }
     val pillColor = MaterialTheme.colorScheme.secondaryContainer
+    val pillShadowAmbient = if (isDark) DockMotionConfig.PILL_SUBTLE_SHADOW_AMBIENT_DARK else DockMotionConfig.PILL_SUBTLE_SHADOW_AMBIENT
+    val pillShadowSpot = if (isDark) DockMotionConfig.PILL_SUBTLE_SHADOW_SPOT_DARK else DockMotionConfig.PILL_SUBTLE_SHADOW_SPOT
+    val pillHeightDp = (DockMotionConfig.DOCK_HEIGHT_DP - DockMotionConfig.PILL_VERTICAL_PADDING_DP * 2).dp
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 5.dp)
-            .drawBehind {
-                val progress = pillProgressState.value.coerceIn(0f, 2f)
-                val (left, right) = DockMotionConfig.calculateConstantWidthThreeTabPillBounds(
-                    activePillWidth = dimensions.activePillWidthDp.dp.toPx(),
-                    inactiveSlotWidth = dimensions.inactiveSlotWidthDp.dp.toPx(),
-                    progress = progress
-                )
-                val currentWidth = (right - left).coerceAtLeast(0f)
-                val vPaddingPx = DockMotionConfig.PILL_VERTICAL_PADDING_DP.dp.toPx()
-                val top = vPaddingPx
-                val height = size.height - (vPaddingPx * 2f)
-                val radius = height / 2f
-                drawRoundRect(
-                    color = pillColor,
-                    topLeft = Offset(left, top),
-                    size = Size(currentWidth, height),
-                    cornerRadius = CornerRadius(radius, radius)
-                )
+            .padding(horizontal = DockMotionConfig.PILL_HORIZONTAL_INSET_DP.dp)
+            .pointerInput(isInteractive, isReducedMotion, dimensions) {
+                if (!isInteractive) return@pointerInput
+                val densityScale = 1.dp.toPx()
+                val avgTabTravelPx = DockMotionConfig.calculateAverageTabTravelDistance(dimensions, densityScale)
+                val flickThresholdPxPerSec = DockMotionConfig.PILL_DRAG_FLICK_VELOCITY_DP_PER_SEC.dp.toPx()
+                val touchSlop = viewConfiguration.touchSlop
+
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    if (latestOverridePillProgress != null || latestProfileMorphProvider() > 0.01f) {
+                        return@awaitEachGesture
+                    }
+
+                    val startTab = latestSelectedTab
+                    val startProgress = pillAnimatable.value.coerceIn(0f, 2f)
+                    val downX = down.position.x
+                    val startedInsidePill = DockMotionConfig.isPointInsidePill(
+                        trackX = downX,
+                        dimensions = dimensions,
+                        progress = startProgress,
+                        scale = densityScale
+                    )
+                    val grabOffset = DockMotionConfig.calculateDragGrabOffset(
+                        downX = downX,
+                        dimensions = dimensions,
+                        currentProgress = startProgress,
+                        scale = densityScale
+                    )
+                    val tappedTab = DockMotionConfig.hitTestThreeTabSlot(
+                        trackX = downX,
+                        dimensions = dimensions,
+                        selectedTab = startTab,
+                        scale = densityScale
+                    )
+                    pressedTab = tappedTab
+
+                    var isDraggingGesture = false
+                    var hasCaughtUpToThumb = startedInsidePill
+                    var lastHoveredTab = startTab
+                    var lastTargetProgress = startProgress
+                    val velocityTracker = VelocityTracker()
+                    velocityTracker.addPosition(down.uptimeMillis, down.position)
+                    var pullJob: Job? = null
+
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+
+                            if (latestOverridePillProgress != null ||
+                                !latestIsInteractive ||
+                                latestProfileMorphProvider() > 0.01f
+                            ) {
+                                break
+                            }
+
+                            if (!change.pressed) {
+                                pressedTab = null
+                                if (isDraggingGesture) {
+                                    change.consume()
+                                    pullJob?.cancel()
+                                    val velocityX = velocityTracker.calculateVelocity().x
+                                    val normalizedVel = DockMotionConfig.normalizeDockVelocity(
+                                        velocityPxPerSec = velocityX,
+                                        inactiveSlotWidthPx = avgTabTravelPx
+                                    )
+                                    val targetTab = DockMotionConfig.resolveDragReleaseTabWithMomentum(
+                                        progress = lastTargetProgress,
+                                        startTab = startTab,
+                                        velocityPxPerSec = velocityX,
+                                        inactiveSlotWidthPx = avgTabTravelPx,
+                                        flickThresholdPxPerSec = flickThresholdPxPerSec
+                                    )
+                                    pendingReleaseVelocity = if (isReducedMotion) null else normalizedVel
+                                    isDragging = false
+                                    latestOnTabDragReleaseVelocity(if (isReducedMotion) 0f else normalizedVel)
+                                    latestOnTabDragEnd(targetTab)
+                                    if (targetTab != latestSelectedTab) {
+                                        latestOnTabSelect(targetTab)
+                                    }
+                                } else if (!change.isConsumed) {
+                                    change.consume()
+                                    wasDragTransition = false
+                                    pendingReleaseVelocity = null
+                                    if (latestIsSpeedDialOpen) {
+                                        latestOnToggleSpeedDial()
+                                    }
+                                    latestOnTabSelect(tappedTab)
+                                }
+                                break
+                            }
+
+                            velocityTracker.addPosition(change.uptimeMillis, change.position)
+                            val totalDx = change.position.x - downX
+
+                            if (!isDraggingGesture && kotlin.math.abs(totalDx) >= touchSlop) {
+                                pressedTab = null
+                                isDraggingGesture = true
+                                isDragging = true
+                                wasDragTransition = true
+                                pendingReleaseVelocity = null
+                                if (latestIsSpeedDialOpen) {
+                                    latestOnToggleSpeedDial()
+                                }
+                                lastHoveredTab = DockMotionConfig.progressToNearestTab(pillAnimatable.value)
+                            }
+
+                            if (isDraggingGesture) {
+                                change.consume()
+                                val desiredCenter = if (startedInsidePill) {
+                                    change.position.x - grabOffset
+                                } else {
+                                    change.position.x
+                                }
+                                val rawProgress = DockMotionConfig.calculateDragProgressFromCenter(
+                                    centerX = desiredCenter,
+                                    dimensions = dimensions,
+                                    scale = densityScale
+                                )
+                                lastTargetProgress = rawProgress
+
+                                if (isReducedMotion) {
+                                    val snappedTab = DockMotionConfig.progressToNearestTab(rawProgress)
+                                    val snappedProgress = DockMotionConfig.tabToProgress(snappedTab)
+                                    if (snappedTab != lastHoveredTab) {
+                                        lastHoveredTab = snappedTab
+                                        latestHaptics.perform(SemanticHapticType.MODE_TOGGLE)
+                                    }
+                                    latestOnTabDragProgress(snappedProgress)
+                                    coroutineScope.launch {
+                                        pillAnimatable.snapTo(snappedProgress)
+                                    }
+                                } else if (!hasCaughtUpToThumb &&
+                                    kotlin.math.abs(pillAnimatable.value - rawProgress) > DockMotionConfig.PILL_DRAG_CATCH_UP_THRESHOLD
+                                ) {
+                                    pullJob?.cancel()
+                                    pullJob = coroutineScope.launch {
+                                        pillAnimatable.animateTo(
+                                            targetValue = rawProgress,
+                                            animationSpec = tween(
+                                                durationMillis = DockMotionConfig.PILL_DRAG_INACTIVE_PULL_DURATION_MS,
+                                                easing = MotionTokens.StrongEaseOut
+                                            )
+                                        ) {
+                                            val currentP = value.coerceIn(0f, 2f)
+                                            latestOnTabDragProgress(currentP)
+                                            val hovered = DockMotionConfig.progressToNearestTab(currentP)
+                                            if (hovered != lastHoveredTab) {
+                                                lastHoveredTab = hovered
+                                                latestHaptics.perform(SemanticHapticType.MODE_TOGGLE)
+                                            }
+                                        }
+                                        if (kotlin.math.abs(pillAnimatable.value - lastTargetProgress) <= DockMotionConfig.PILL_DRAG_CATCH_UP_THRESHOLD) {
+                                            hasCaughtUpToThumb = true
+                                        }
+                                    }
+                                } else {
+                                    hasCaughtUpToThumb = true
+                                    pullJob?.cancel()
+                                    val hovered = DockMotionConfig.progressToNearestTab(rawProgress)
+                                    if (hovered != lastHoveredTab) {
+                                        lastHoveredTab = hovered
+                                        latestHaptics.perform(SemanticHapticType.MODE_TOGGLE)
+                                    }
+                                    latestOnTabDragProgress(rawProgress)
+                                    coroutineScope.launch {
+                                        pillAnimatable.snapTo(rawProgress)
+                                    }
+                                }
+                            }
+                        }
+                    } finally {
+                        pullJob?.cancel()
+                        pressedTab = null
+                        if (isDragging) {
+                            isDragging = false
+                            latestOnTabDragEnd(null)
+                        }
+                    }
+                }
             }
     ) {
-        // Foreground Single TabsRow (constant-width active pill + icon-only inactive slots)
+        val expandMiddleTab = isDragging || wasDragTransition ||
+            transitionFromTab == HomeNavTab.PEOPLE ||
+            transitionToTab == HomeNavTab.PEOPLE
+
+        // Sliding Optical Selection Pill: morphs smoothly across per-tab optical widths (Home/People/Timeline)
+        // inside a 1-child Layout so CircleShape caps stay crisp with zero recomposition and hardware shadow.
+        Layout(
+            content = {
+                Box(
+                    modifier = Modifier
+                        .graphicsLayer {
+                            val gripScale = pillDragScaleState.value
+                            scaleX = gripScale
+                            scaleY = gripScale
+                            shadowElevation = pillShadowElevationState.value.dp.toPx()
+                            ambientShadowColor = pillShadowAmbient
+                            spotShadowColor = pillShadowSpot
+                            shape = CircleShape
+                            clip = true
+                        }
+                        .background(pillColor)
+                )
+            },
+            modifier = Modifier.fillMaxSize()
+        ) { measurables, constraints ->
+            val progress = pillProgressState.value.coerceIn(0f, 2f)
+            val densityScale = 1.dp.toPx()
+            val (left, right) = DockMotionConfig.calculateThreeTabOpticalPillBounds(
+                dimensions = dimensions,
+                progress = progress,
+                scale = densityScale,
+                includeMiddleTab = expandMiddleTab
+            )
+            val pillWidthPx = (right - left).roundToInt().coerceIn(1, constraints.maxWidth)
+            val pillHeightPx = pillHeightDp.roundToPx().coerceIn(1, constraints.maxHeight)
+            val placeable = measurables[0].measure(Constraints.fixed(pillWidthPx, pillHeightPx))
+            val topPx = ((constraints.maxHeight - pillHeightPx) / 2f).roundToInt()
+            layout(constraints.maxWidth, constraints.maxHeight) {
+                placeable.place(left.roundToInt(), topPx)
+            }
+        }
+
+        // Foreground Single TabsRow (per-tab optical active pill + icon-only inactive slots)
         TabsRow(
             peopleLabel = peopleTabLabel,
             dimensions = dimensions,
             pillProgressProvider = { pillProgressState.value },
             fromTab = transitionFromTab,
-            toTab = transitionToTab
+            toTab = transitionToTab,
+            selectedTab = selectedTab,
+            pressedTab = pressedTab,
+            includeMiddleTab = isDragging || wasDragTransition
         )
 
-        // Interactive Touch Layer on top (48dp+ accessible touch target)
+        // Accessibility & Semantic Tab Layer (48dp+ accessible touch target; pointer input handled by dock track)
         Row(
             modifier = Modifier.fillMaxSize(),
             verticalAlignment = Alignment.CenterVertically
@@ -1140,64 +1527,64 @@ private fun DockTabsLayer(
                 modifier = Modifier
                     .width(touchSlot0WidthDp.dp)
                     .fillMaxHeight()
-                    .clip(RoundedCornerShape(25.dp))
+                    .clip(DOCK_TAB_SLOT_SHAPE)
                     .semantics {
                         role = Role.Tab
+                        contentDescription = resolveDockTabAccessibilityLabel(HomeNavTab.HOME, peopleTabLabel)
                         selected = selectedTab == HomeNavTab.HOME
-                    }
-                    .clickable(
-                        enabled = isInteractive,
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = {
-                            if (isSpeedDialOpen) {
-                                onToggleSpeedDial()
+                        if (isInteractive) {
+                            onClick {
+                                wasDragTransition = false
+                                if (isSpeedDialOpen) {
+                                    onToggleSpeedDial()
+                                }
+                                onTabSelect(HomeNavTab.HOME)
+                                true
                             }
-                            onTabSelect(HomeNavTab.HOME)
                         }
-                    )
+                    }
             )
             Box(
                 modifier = Modifier
                     .width(touchSlot1WidthDp.dp)
                     .fillMaxHeight()
-                    .clip(RoundedCornerShape(25.dp))
+                    .clip(DOCK_TAB_SLOT_SHAPE)
                     .semantics {
                         role = Role.Tab
+                        contentDescription = resolveDockTabAccessibilityLabel(HomeNavTab.PEOPLE, peopleTabLabel)
                         selected = selectedTab == HomeNavTab.PEOPLE
-                    }
-                    .clickable(
-                        enabled = isInteractive,
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = {
-                            if (isSpeedDialOpen) {
-                                onToggleSpeedDial()
+                        if (isInteractive) {
+                            onClick {
+                                wasDragTransition = false
+                                if (isSpeedDialOpen) {
+                                    onToggleSpeedDial()
+                                }
+                                onTabSelect(HomeNavTab.PEOPLE)
+                                true
                             }
-                            onTabSelect(HomeNavTab.PEOPLE)
                         }
-                    )
+                    }
             )
             Box(
                 modifier = Modifier
                     .width(touchSlot2WidthDp.dp)
                     .fillMaxHeight()
-                    .clip(RoundedCornerShape(25.dp))
+                    .clip(DOCK_TAB_SLOT_SHAPE)
                     .semantics {
                         role = Role.Tab
+                        contentDescription = resolveDockTabAccessibilityLabel(HomeNavTab.TIMELINE, peopleTabLabel)
                         selected = selectedTab == HomeNavTab.TIMELINE
-                    }
-                    .clickable(
-                        enabled = isInteractive,
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = {
-                            if (isSpeedDialOpen) {
-                                onToggleSpeedDial()
+                        if (isInteractive) {
+                            onClick {
+                                wasDragTransition = false
+                                if (isSpeedDialOpen) {
+                                    onToggleSpeedDial()
+                                }
+                                onTabSelect(HomeNavTab.TIMELINE)
+                                true
                             }
-                            onTabSelect(HomeNavTab.TIMELINE)
                         }
-                    )
+                    }
             )
         }
     }
@@ -1210,16 +1597,19 @@ private fun TabsRow(
     pillProgressProvider: () -> Float,
     fromTab: HomeNavTab,
     toTab: HomeNavTab,
+    selectedTab: HomeNavTab,
+    pressedTab: HomeNavTab? = null,
+    includeMiddleTab: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val density = LocalDensity.current
-    val activePillWidthPx = with(density) { dimensions.activePillWidthDp.dp.toPx() }
-    val inactiveSlotWidthPx = with(density) { dimensions.inactiveSlotWidthDp.dp.toPx() }
+    val densityScale = with(density) { 1.dp.toPx() }
     val weightsProvider: () -> Triple<Float, Float, Float> = {
         DockMotionConfig.resolveThreeTabLabelWeights(
             progress = pillProgressProvider(),
             fromTab = fromTab,
-            toTab = toTab
+            toTab = toTab,
+            includeMiddleTab = includeMiddleTab
         )
     }
 
@@ -1233,7 +1623,9 @@ private fun TabsRow(
                 NavTabItemContent(
                     tab = HomeNavTab.HOME,
                     customLabel = null,
-                    selectionWeightProvider = { weightsProvider().first }
+                    selectionWeightProvider = { weightsProvider().first },
+                    isPressed = pressedTab == HomeNavTab.HOME,
+                    isSelected = selectedTab == HomeNavTab.HOME
                 )
             }
 
@@ -1245,7 +1637,9 @@ private fun TabsRow(
                 NavTabItemContent(
                     tab = HomeNavTab.PEOPLE,
                     customLabel = peopleLabel,
-                    selectionWeightProvider = { weightsProvider().second }
+                    selectionWeightProvider = { weightsProvider().second },
+                    isPressed = pressedTab == HomeNavTab.PEOPLE,
+                    isSelected = selectedTab == HomeNavTab.PEOPLE
                 )
             }
 
@@ -1257,22 +1651,25 @@ private fun TabsRow(
                 NavTabItemContent(
                     tab = HomeNavTab.TIMELINE,
                     customLabel = null,
-                    selectionWeightProvider = { weightsProvider().third }
+                    selectionWeightProvider = { weightsProvider().third },
+                    isPressed = pressedTab == HomeNavTab.TIMELINE,
+                    isSelected = selectedTab == HomeNavTab.TIMELINE
                 )
             }
         },
         modifier = modifier.fillMaxSize()
     ) { measurables, constraints ->
-        val progress = pillProgressProvider()
-        val p = progress.coerceIn(0f, 2f)
-        val delta = activePillWidthPx - inactiveSlotWidthPx
-        val w0 = if (p <= 1f) 1f - p else 0f
-        val w1 = if (p <= 1f) p else 2f - p
-        val w2 = if (p <= 1f) 0f else p - 1f
-
-        val width0 = (inactiveSlotWidthPx + delta * w0).roundToInt()
-        val width1 = (inactiveSlotWidthPx + delta * w1).roundToInt()
-        val width2 = (inactiveSlotWidthPx + delta * w2).roundToInt()
+        val progress = pillProgressProvider().coerceIn(0f, 2f)
+        val expandMiddle = includeMiddleTab || fromTab == HomeNavTab.PEOPLE || toTab == HomeNavTab.PEOPLE
+        val (slot0Px, slot1Px, _) = DockMotionConfig.calculateThreeTabOpticalSlotWidths(
+            dimensions = dimensions,
+            progress = progress,
+            scale = densityScale,
+            includeMiddleTab = expandMiddle
+        )
+        val width0 = slot0Px.roundToInt().coerceIn(0, constraints.maxWidth)
+        val width1 = slot1Px.roundToInt().coerceIn(0, (constraints.maxWidth - width0).coerceAtLeast(0))
+        val width2 = (constraints.maxWidth - width0 - width1).coerceAtLeast(0)
 
         val placeable0 = measurables[0].measure(
             Constraints.fixed(width0, constraints.maxHeight)
@@ -1297,8 +1694,26 @@ private fun NavTabItemContent(
     tab: HomeNavTab,
     customLabel: String?,
     selectionWeightProvider: () -> Float,
+    isPressed: Boolean = false,
+    isSelected: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    val isReducedMotion = LocalReducedMotion.current
+    val pressScaleState = animateFloatAsState(
+        targetValue = DockMotionConfig.resolveTabPressTargetScale(
+            isPressed = isPressed,
+            isSelected = isSelected,
+            isReducedMotion = isReducedMotion
+        ),
+        animationSpec = if (isReducedMotion) {
+            snap()
+        } else if (isPressed) {
+            tween(durationMillis = DockMotionConfig.TAB_PRESS_IN_DURATION_MS, easing = MotionTokens.StrongEaseOut)
+        } else {
+            tween(durationMillis = DockMotionConfig.TAB_PRESS_RELEASE_DURATION_MS, easing = MotionTokens.StrongEaseOut)
+        },
+        label = "dockTabPressScale_${tab.name}"
+    )
     val displayLabel = customLabel ?: tab.label
     val inactiveColor = MaterialTheme.colorScheme.onSurfaceVariant
     val activeColor = MaterialTheme.colorScheme.onSecondaryContainer
@@ -1311,9 +1726,14 @@ private fun NavTabItemContent(
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
+            horizontalArrangement = Arrangement.Center,
+            modifier = Modifier.graphicsLayer {
+                val s = pressScaleState.value
+                scaleX = s
+                scaleY = s
+            }
         ) {
-            // Draw-phase crossfade between Outlined & Filled icons (zero per-frame recompositions)
+            // Draw-phase crossfade + micro-scale between Outlined & Filled icons (zero per-frame recompositions)
             Box(
                 modifier = Modifier
                     .size(22.dp)
@@ -1322,12 +1742,16 @@ private fun NavTabItemContent(
             ) {
                 Icon(
                     imageVector = outlinedIcon,
-                    contentDescription = displayLabel,
+                    contentDescription = null,
                     tint = inactiveColor,
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
-                            alpha = (1f - selectionWeightProvider().coerceIn(0f, 1f))
+                            val w = selectionWeightProvider().coerceIn(0f, 1f)
+                            alpha = 1f - DockMotionConfig.calculateTabIconCrossfadeAlpha(w)
+                            val s = DockMotionConfig.calculateTabOutlinedIconScale(w, isReducedMotion)
+                            scaleX = s
+                            scaleY = s
                         }
                 )
                 Icon(
@@ -1337,7 +1761,11 @@ private fun NavTabItemContent(
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
-                            alpha = selectionWeightProvider().coerceIn(0f, 1f)
+                            val w = selectionWeightProvider().coerceIn(0f, 1f)
+                            alpha = DockMotionConfig.calculateTabIconCrossfadeAlpha(w)
+                            val s = DockMotionConfig.calculateTabFilledIconScale(w, isReducedMotion)
+                            scaleX = s
+                            scaleY = s
                         }
                 )
             }
@@ -1348,7 +1776,8 @@ private fun NavTabItemContent(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.graphicsLayer {
                             val w = selectionWeightProvider().coerceIn(0f, 1f)
-                            alpha = ((w - 0.12f) / 0.88f).coerceIn(0f, 1f)
+                            alpha = DockMotionConfig.calculateTabLabelRevealAlpha(w)
+                            translationX = DockMotionConfig.calculateTabLabelSlideOffsetDp(w, isReducedMotion).dp.toPx()
                         }
                     ) {
                         Spacer(modifier = Modifier.width(8.dp))
@@ -1387,6 +1816,14 @@ private fun SpeedDialChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val chipPadding = OpticalGeometry.iconLabelPillPadding(
+        verticalPadding = 0.dp,
+        horizontalPadding = DockMotionConfig.SPEED_DIAL_CHIP_HORIZONTAL_PADDING_DP.dp,
+        pillHeight = DockMotionConfig.SPEED_DIAL_CHIP_HEIGHT_DP.dp,
+        iconSize = 22.dp,
+        cornerRadius = DockMotionConfig.SPEED_DIAL_CHIP_CORNER_RADIUS_DP.dp,
+        contentHeight = 20.dp
+    )
     Surface(
         onClick = onClick,
         modifier = modifier
@@ -1398,7 +1835,7 @@ private fun SpeedDialChip(
     ) {
         Row(
             modifier = Modifier
-                .padding(horizontal = DockMotionConfig.SPEED_DIAL_CHIP_HORIZONTAL_PADDING_DP.dp)
+                .padding(chipPadding)
                 .fillMaxHeight(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.End
@@ -1429,7 +1866,7 @@ private fun SpeedDialChipPreview() {
     HelloTheme {
         SpeedDialChip(
             label = "Add Contact",
-            icon = Icons.Rounded.PersonAdd,
+            icon = HelloIcons.UserPlus,
             onClick = {}
         )
     }

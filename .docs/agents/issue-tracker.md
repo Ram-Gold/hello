@@ -4,7 +4,15 @@ Issues and specs for **Hello** live in **Linear** via the `linear_linear` MCP se
 
 - **Team:** `Ramblings` (key: `RAM`, id: `97012d6b-410c-454d-889b-411954b5a012`)
 - **Project:** `Hello` (id: `P-RAM-5`, uuid: `9d3e4ad7-a6ec-40cd-8493-3e058bf1e32d`)
-- **Workflow Statuses:** `Backlog`, `Todo`, `In Progress`, `In Review`, `Done`, `Canceled`, `Duplicate`
+- **Workflow Statuses (`Ramblings` UUIDs):**
+  - `Backlog`: `93cc73f1-fcf8-4113-8944-8ceea57d7000`
+  - `Todo`: `40099e45-998d-43af-9ca4-68c77069fa9a`
+  - `In Progress`: `eb72e900-dd9e-4640-ab5c-0f277622e195` (`type: started`)
+  - `In Review`: `aea6e22d-b894-4151-a1bd-fe871a3c6aaf` (`type: started`)
+  - `Done`: `001cc2ec-ed3b-4109-b6cb-6fc8a3fd1f58`
+  - `Canceled`: `83d45fc1-aef1-4bdc-98e9-3a3f241adc03`
+  - `Duplicate`: `718f6f39-7bd5-4508-a821-5a9f2882b646`
+  - **Gotcha**: Pass the UUID (not the display name) to `save_issue(state=...)` when transitioning to `In Review`—passing `"In Review"` by name can silently stay in `In Progress` because both share `type: started`.
 
 ## Activation Rule (Explicit Opt-In)
 

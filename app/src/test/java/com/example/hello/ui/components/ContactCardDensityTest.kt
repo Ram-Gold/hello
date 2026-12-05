@@ -132,13 +132,13 @@ class ContactCardDensityTest {
 
         // 2. ContactCard must not render an inline checkmark in the header tier or anywhere in the card
         assertFalse(
-            "ContactCard must not import or render Icons.Rounded.Check (eliminated in favor of SelectableAvatarBadge)",
-            content.contains("Icons.Rounded.Check")
+            "ContactCard must not import or render HelloIcons.Check (eliminated in favor of SelectableAvatarBadge)",
+            content.contains("HelloIcons.Check")
         )
 
         // 3. Name text start alignment offset is invariant across selection states (0dp shift)
         val unselectedLeadingIconCount = 0
-        val selectedLeadingIconCount = if (content.contains("Icons.Rounded.Check")) 1 else 0
+        val selectedLeadingIconCount = if (content.contains("HelloIcons.Check")) 1 else 0
         assertEquals(
             "Selected state must not introduce leading checkmark icon before name",
             unselectedLeadingIconCount,

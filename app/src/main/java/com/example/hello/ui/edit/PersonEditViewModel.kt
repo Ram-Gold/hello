@@ -36,6 +36,7 @@ class PersonEditViewModel(
                 role = contact.role.orEmpty(),
                 company = contact.company.orEmpty(),
                 birthday = contact.birthday,
+                birthdayReminderEnabled = contact.birthdayReminderEnabled,
                 phone = contact.phone.orEmpty(),
                 email = contact.email.orEmpty(),
                 notes = contact.notes,
@@ -68,6 +69,7 @@ class PersonEditViewModel(
                             role = fetchedContact.role.orEmpty(),
                             company = fetchedContact.company.orEmpty(),
                             birthday = fetchedContact.birthday,
+                            birthdayReminderEnabled = fetchedContact.birthdayReminderEnabled,
                             phone = fetchedContact.phone.orEmpty(),
                             email = fetchedContact.email.orEmpty(),
                             notes = fetchedContact.notes,
@@ -138,8 +140,22 @@ class PersonEditViewModel(
             }
             is PersonEditUiEvent.OnBirthdayChange -> {
                 _uiState.update { current ->
-                    val isMod = checkModified(current.copy(birthday = event.birthday))
-                    current.copy(birthday = event.birthday, isModified = isMod)
+                    val nextReminderEnabled = if (event.birthday != null && event.birthday != current.birthday) {
+                        true
+                    } else {
+                        current.birthdayReminderEnabled
+                    }
+                    val next = current.copy(
+                        birthday = event.birthday,
+                        birthdayReminderEnabled = nextReminderEnabled
+                    )
+                    next.copy(isModified = checkModified(next))
+                }
+            }
+            is PersonEditUiEvent.OnBirthdayReminderEnabledChange -> {
+                _uiState.update { current ->
+                    val next = current.copy(birthdayReminderEnabled = event.enabled)
+                    next.copy(isModified = checkModified(next))
                 }
             }
             is PersonEditUiEvent.OnPhoneChange -> {
@@ -332,8 +348,9 @@ class PersonEditViewModel(
         val sameRole = current.role.trim() == base.role.orEmpty()
         val sameCompany = current.company.trim() == base.company.orEmpty()
         val sameBirthday = current.birthday == base.birthday
+        val sameBirthdayReminder = current.birthdayReminderEnabled == base.birthdayReminderEnabled
 
-        return !(sameName && sameAliases && samePhone && sameEmail && sameNotes && samePhoto && sameNotionist && sameTags && sameRole && sameCompany && sameBirthday)
+        return !(sameName && sameAliases && samePhone && sameEmail && sameNotes && samePhoto && sameNotionist && sameTags && sameRole && sameCompany && sameBirthday && sameBirthdayReminder)
     }
 
     private fun saveChanges() {
@@ -366,6 +383,7 @@ class PersonEditViewModel(
             role = current.role.trim().ifEmpty { null },
             company = current.company.trim().ifEmpty { null },
             birthday = current.birthday,
+            birthdayReminderEnabled = current.birthdayReminderEnabled,
             phone = normalizedPhone,
             email = current.email.trim().ifEmpty { null },
             tagIds = current.selectedTagIds.toList(),

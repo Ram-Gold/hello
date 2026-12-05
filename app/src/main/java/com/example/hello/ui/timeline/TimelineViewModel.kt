@@ -51,7 +51,9 @@ class TimelineViewModel(
         TimelineSourceSnapshot(emptyMap(), emptyList(), emptyMap(), emptyList())
     }
 
-    private val _uiState = MutableStateFlow(createInitialState())
+    private val _uiState = MutableStateFlow(
+        if (repository == null) createInitialState() else createEmptyState()
+    )
     val uiState: StateFlow<TimelineUiState> = _uiState.asStateFlow()
 
     init {
@@ -130,8 +132,9 @@ class TimelineViewModel(
 
     private fun selectDate(date: LocalDate, fromScroll: Boolean) {
         val current = _uiState.value
+        val horizonEnd = current.today.plusDays(FollowUp.BIRTHDAY_TIMELINE_HORIZON_DAYS)
         val needsRematerialize = date != current.selectedDate &&
-            (date.isBefore(current.today) || date.isAfter(current.today.plusMonths(11)))
+            (date.isBefore(current.today) || date.isAfter(horizonEnd) || current.selectedDate.isAfter(horizonEnd))
         if (needsRematerialize) {
             recomputeTimelineState(anchorDate = date, incrementScrollRequest = !fromScroll)
         } else {
@@ -174,41 +177,77 @@ class TimelineViewModel(
                 val now = Instant.now()
                 repository?.markFollowUpDone(event.followUpId, doneAt = now)
                 _uiState.update { state ->
-                    val completedFuture = state.futureNodes
+                    val completedFollowUp = state.futureNodes
                         .filterIsInstance<FutureTimelineNode.FollowUpNode>()
                         .firstOrNull { it.followUpId == event.followUpId }
+                    val completedBirthday = state.futureNodes
+                        .filterIsInstance<FutureTimelineNode.BirthdayNode>()
+                        .firstOrNull { it.followUpId == event.followUpId }
                     val updatedFuture = state.futureNodes.filterNot { node ->
-                        node is FutureTimelineNode.FollowUpNode && node.followUpId == event.followUpId
+                        (node is FutureTimelineNode.FollowUpNode && node.followUpId == event.followUpId) ||
+                            (node is FutureTimelineNode.BirthdayNode && node.followUpId == event.followUpId)
                     }
                     val completedNodeId = "completed-followup-${event.followUpId}"
-                    val updatedPast = if (completedFuture != null && state.pastNodes.none { it.id == completedNodeId }) {
-                        val completedPastNode = PastTimelineNode(
-                            id = completedNodeId,
-                            contactId = completedFuture.contactId,
-                            contactName = completedFuture.contactName,
-                            avatarInitials = completedFuture.avatarInitials,
-                            avatarBgIndex = completedFuture.avatarBgIndex,
-                            occurredAt = now,
-                            dateLabel = formatCompletedDateLabel(now, state.today),
-                            placeLabel = null,
-                            notes = completedFuture.note.ifBlank { "Scheduled reminder" },
-                            badge = PastEncounterBadge.COMPLETED_REMINDER,
-                            photoUri = completedFuture.photoUri,
-                            timeLabel = formatPastTimeLabel(now),
-                            participants = completedFuture.participants,
-                            followUpId = completedFuture.followUpId
-                        )
-                        (listOf(completedPastNode) + state.pastNodes)
-                            .sortedWith(compareByDescending<PastTimelineNode> { it.occurredAt }.thenBy { it.id })
+                    val updatedPast = if (repository == null && state.pastNodes.none { it.id == completedNodeId }) {
+                        val completedPastNode = when {
+                            completedFollowUp != null -> PastTimelineNode(
+                                id = completedNodeId,
+                                contactId = completedFollowUp.contactId,
+                                contactName = completedFollowUp.contactName,
+                                avatarInitials = completedFollowUp.avatarInitials,
+                                avatarBgIndex = completedFollowUp.avatarBgIndex,
+                                occurredAt = now,
+                                dateLabel = formatCompletedDateLabel(now, state.today),
+                                placeLabel = null,
+                                notes = completedFollowUp.note.ifBlank { "Scheduled reminder" },
+                                badge = PastEncounterBadge.COMPLETED_REMINDER,
+                                photoUri = completedFollowUp.photoUri,
+                                timeLabel = formatPastTimeLabel(now),
+                                participants = completedFollowUp.participants,
+                                followUpId = completedFollowUp.followUpId,
+                                isBirthday = false
+                            )
+                            completedBirthday != null -> PastTimelineNode(
+                                id = completedNodeId,
+                                contactId = completedBirthday.contactId,
+                                contactName = completedBirthday.contactName,
+                                avatarInitials = completedBirthday.avatarInitials,
+                                avatarBgIndex = completedBirthday.avatarBgIndex,
+                                occurredAt = now,
+                                dateLabel = formatCompletedDateLabel(now, state.today),
+                                placeLabel = null,
+                                notes = completedBirthday.note.ifBlank { FollowUp.defaultBirthdayNote(completedBirthday.contactName) },
+                                badge = PastEncounterBadge.COMPLETED_REMINDER,
+                                photoUri = completedBirthday.photoUri,
+                                timeLabel = formatPastTimeLabel(now),
+                                participants = emptyList(),
+                                followUpId = completedBirthday.followUpId,
+                                isBirthday = true
+                            )
+                            else -> null
+                        }
+                        if (completedPastNode != null) {
+                            (listOf(completedPastNode) + state.pastNodes)
+                                .sortedWith(compareByDescending<PastTimelineNode> { it.occurredAt }.thenBy { it.id })
+                        } else {
+                            state.pastNodes
+                        }
                     } else {
                         state.pastNodes
                     }
                     state.copy(
-                        futureNodes = updatedFuture,
+                        futureNodes = if (repository != null) state.futureNodes else updatedFuture,
                         pastNodes = updatedPast,
-                        futureDayGroups = groupFutureNodesByDay(updatedFuture, state.today),
+                        futureDayGroups = groupFutureNodesByDay(
+                            if (repository != null) state.futureNodes else updatedFuture,
+                            state.today
+                        ),
                         pastDayGroups = groupPastNodesByDay(updatedPast, state.today),
-                        activeEntryDates = computeActiveEntryDates(updatedFuture, updatedPast, state.pastBirthdaysByDate),
+                        activeEntryDates = computeActiveEntryDates(
+                            if (repository != null) state.futureNodes else updatedFuture,
+                            updatedPast,
+                            state.pastBirthdaysByDate
+                        ),
                         userMessage = "Reminder completed"
                     )
                 }
@@ -234,18 +273,31 @@ class TimelineViewModel(
                 repository?.snoozeFollowUp(event.followUpId)
                 _uiState.update { state ->
                     val today = state.today
-                    val updatedFuture = state.futureNodes.map { node ->
-                        if (node is FutureTimelineNode.FollowUpNode && node.followUpId == event.followUpId) {
-                            val newDays = (node.daysUntil + 3).coerceAtLeast(3)
-                            node.copy(
-                                daysUntil = newDays,
-                                dateLabel = formatFutureDaysLabel(newDays),
-                                targetDate = today.plusDays(newDays)
-                            )
-                        } else {
-                            node
-                        }
-                    }.sortedBy { it.daysUntil }
+                    val updatedFuture = if (repository != null) {
+                        state.futureNodes
+                    } else {
+                        state.futureNodes.map { node ->
+                            when {
+                                node is FutureTimelineNode.FollowUpNode && node.followUpId == event.followUpId -> {
+                                    val newDays = (node.daysUntil + 3).coerceAtLeast(3)
+                                    node.copy(
+                                        daysUntil = newDays,
+                                        dateLabel = formatFutureDaysLabel(newDays),
+                                        targetDate = today.plusDays(newDays)
+                                    )
+                                }
+                                node is FutureTimelineNode.BirthdayNode && node.followUpId == event.followUpId -> {
+                                    val newDays = (node.daysUntil + 3).coerceAtLeast(3)
+                                    node.copy(
+                                        daysUntil = newDays,
+                                        dateLabel = formatFutureDaysLabel(newDays),
+                                        targetDate = today.plusDays(newDays)
+                                    )
+                                }
+                                else -> node
+                            }
+                        }.sortedBy { it.daysUntil }
+                    }
                     state.copy(
                         futureNodes = updatedFuture,
                         futureDayGroups = groupFutureNodesByDay(updatedFuture, today),
@@ -307,10 +359,13 @@ class TimelineViewModel(
                     .filter { !it.isCompletedReminder && it.id in selected }
                     .map { it.id }
                     .toSet()
-                val futureFollowUpIds = state.futureNodes
-                    .filterIsInstance<FutureTimelineNode.FollowUpNode>()
-                    .filter { it.id in selected }
-                    .map { it.followUpId }
+                val futureFollowUpIds = state.futureNodes.mapNotNull { node ->
+                    if (node.id !in selected) return@mapNotNull null
+                    when (node) {
+                        is FutureTimelineNode.FollowUpNode -> node.followUpId
+                        is FutureTimelineNode.BirthdayNode -> node.followUpId
+                    }
+                }
                 val completedFollowUpIds = state.pastNodes
                     .filter { it.isCompletedReminder && it.id in selected }
                     .mapNotNull { it.followUpId }
@@ -325,9 +380,9 @@ class TimelineViewModel(
                 val encCount = encounterIds.size
                 val fuCount = followUpIds.size
                 val message = when {
-                    encCount > 0 && fuCount > 0 -> "Deleted $encCount encounter${if (encCount > 1) "s" else ""} and $fuCount follow-up${if (fuCount > 1) "s" else ""}"
-                    encCount > 0 -> "Deleted $encCount encounter${if (encCount > 1) "s" else ""}"
-                    fuCount > 0 -> "Deleted $fuCount follow-up${if (fuCount > 1) "s" else ""}"
+                    encCount > 0 && fuCount > 0 -> "Deleted $encCount ${if (encCount > 1) "memories" else "memory"} and $fuCount reminder${if (fuCount > 1) "s" else ""}"
+                    encCount > 0 -> "Deleted $encCount ${if (encCount > 1) "memories" else "memory"}"
+                    fuCount > 0 -> "Deleted $fuCount reminder${if (fuCount > 1) "s" else ""}"
                     else -> "Deleted selected items"
                 }
 
@@ -350,12 +405,27 @@ class TimelineViewModel(
     }
 
     private fun getSelectableNodeIds(state: TimelineUiState): Set<String> {
-        val encounters = state.pastNodes.map { it.id }
-        val followUps = state.futureNodes.filterIsInstance<FutureTimelineNode.FollowUpNode>().map { it.id }
-        return (encounters + followUps).toSet()
+        val pastIds = state.pastNodes.map { it.id }
+        val futureIds = state.futureNodes.mapNotNull { node ->
+            when (node) {
+                is FutureTimelineNode.FollowUpNode -> node.id
+                is FutureTimelineNode.BirthdayNode -> if (node.followUpId != null) node.id else null
+            }
+        }
+        return (pastIds + futureIds).toSet()
     }
 
     companion object {
+        fun createEmptyState(
+            today: LocalDate = LocalDate.now(),
+            firstDayOfWeek: WeekStartDay = WeekStartDay.MONDAY
+        ): TimelineUiState = TimelineUiState(
+            today = today,
+            selectedDate = today,
+            firstDayOfWeek = firstDayOfWeek,
+            todayLabel = formatTodayDividerLabel(today)
+        )
+
         fun createInitialState(
             today: LocalDate = LocalDate.now(),
             firstDayOfWeek: WeekStartDay = WeekStartDay.MONDAY
@@ -471,15 +541,23 @@ class TimelineViewModel(
                         photoUri = primary.photoUri,
                         timeLabel = formatPastTimeLabel(doneAt, zoneId),
                         participants = participants,
-                        followUpId = followUp.id
+                        followUpId = followUp.id,
+                        isBirthday = followUp.isBirthday
                     )
                 }
 
             val pastNodes = (encounterPastNodes + completedFollowUpPastNodes)
                 .sortedWith(compareByDescending<PastTimelineNode> { it.occurredAt }.thenBy { it.id })
 
-            // 2. Future Nodes: FollowUps + Birthdays across next 12 months & navigated future window
+            // 2. Future Nodes: Manual FollowUps + Birthday Reminders (30-day default horizon per RAM-137 & ADR-0043,
+            //    plus navigated future calendar months beyond 30 days)
             val futureList = mutableListOf<FutureTimelineNode>()
+            val defaultBirthdayEnd = today.plusDays(FollowUp.BIRTHDAY_TIMELINE_HORIZON_DAYS)
+            val isFutureCalendarJump = anchorDate.isAfter(defaultBirthdayEnd)
+            val anchorWindowStart = anchorDate.minusMonths(1)
+            val anchorWindowEnd = anchorDate.plusMonths(1)
+            val seenBirthdayKeys = mutableSetOf<Pair<String, LocalDate>>()
+            val activeBirthdayFollowUpByContact = mutableMapOf<String, FollowUp>()
 
             followUps
                 .filter { !it.isDone && it.resolvedParticipantIds().any { pid -> pid in activeContactIds } }
@@ -487,50 +565,86 @@ class TimelineViewModel(
                     val participants = buildParticipantAvatars(followUp.resolvedParticipantIds())
                     val primary = participants.firstOrNull() ?: return@forEach
                     val dueDate = followUp.dueAt.atZone(zoneId).toLocalDate()
-                    val daysUntil = ChronoUnit.DAYS.between(today, dueDate).coerceAtLeast(0L)
-                    futureList += FutureTimelineNode.FollowUpNode(
-                        id = "future-followup-${followUp.id}",
-                        contactId = primary.contactId,
-                        contactName = formatParticipantNames(participants.map { it.name }),
-                        avatarInitials = primary.initials,
-                        avatarBgIndex = primary.bgIndex,
-                        daysUntil = daysUntil,
-                        dateLabel = formatFutureDaysLabel(daysUntil),
-                        followUpId = followUp.id,
-                        note = followUp.note,
-                        photoUri = primary.photoUri,
-                        targetDate = dueDate,
-                        participants = participants
-                    )
+                    val daysUntil = ChronoUnit.DAYS.between(today, dueDate)
+
+                    if (followUp.isBirthday) {
+                        val contact = contactsMap[primary.contactId] ?: return@forEach
+                        if (!contact.birthdayReminderEnabled) return@forEach
+                        activeBirthdayFollowUpByContact[contact.id] = followUp
+
+                        val inDefaultWindow = daysUntil in 0L..FollowUp.BIRTHDAY_TIMELINE_HORIZON_DAYS
+                        val inAnchorWindow = isFutureCalendarJump &&
+                            daysUntil >= 0L &&
+                            !dueDate.isBefore(anchorWindowStart) &&
+                            !dueDate.isAfter(anchorWindowEnd)
+
+                        if ((inDefaultWindow || inAnchorWindow) && seenBirthdayKeys.add(contact.id to dueDate)) {
+                            val turningAge = FollowUp.computeTurningAge(contact.birthday, dueDate)
+                            val dateLabel = if (daysUntil == 0L) "Today!" else formatFutureDaysLabel(daysUntil)
+                            futureList += FutureTimelineNode.BirthdayNode(
+                                id = "future-bday-${contact.id}-${dueDate}",
+                                contactId = contact.id,
+                                contactName = contact.name,
+                                avatarInitials = primary.initials,
+                                avatarBgIndex = primary.bgIndex,
+                                daysUntil = daysUntil,
+                                dateLabel = dateLabel,
+                                turningAge = turningAge,
+                                photoUri = contact.photoUri,
+                                targetDate = dueDate,
+                                followUpId = followUp.id,
+                                note = followUp.note
+                            )
+                        }
+                    } else {
+                        val clampedDaysUntil = daysUntil.coerceAtLeast(0L)
+                        futureList += FutureTimelineNode.FollowUpNode(
+                            id = "future-followup-${followUp.id}",
+                            contactId = primary.contactId,
+                            contactName = formatParticipantNames(participants.map { it.name }),
+                            avatarInitials = primary.initials,
+                            avatarBgIndex = primary.bgIndex,
+                            daysUntil = clampedDaysUntil,
+                            dateLabel = formatFutureDaysLabel(clampedDaysUntil),
+                            followUpId = followUp.id,
+                            note = followUp.note,
+                            photoUri = primary.photoUri,
+                            targetDate = dueDate,
+                            participants = participants
+                        )
+                    }
                 }
 
-            val defaultEnd = today.plusYears(1).minusDays(1)
-            val seenBirthdayKeys = mutableSetOf<Pair<String, LocalDate>>()
             val candidateYears = buildSet {
                 add(today.year)
                 add(today.year + 1)
-                if (anchorDate.isAfter(today.plusMonths(11))) {
-                    add(anchorDate.minusMonths(1).year)
+                if (isFutureCalendarJump) {
+                    add(anchorWindowStart.year)
                     add(anchorDate.year)
-                    add(anchorDate.plusMonths(1).year)
+                    add(anchorWindowEnd.year)
                 }
             }
-            val anchorWindowStart = anchorDate.minusMonths(1)
-            val anchorWindowEnd = anchorDate.plusMonths(1)
 
             activeContacts.forEach { contact ->
                 val bday = contact.birthday ?: return@forEach
+                if (!contact.birthdayReminderEnabled) return@forEach
+                val activeBirthdayFu = activeBirthdayFollowUpByContact[contact.id]
+                val activeBirthdayFuDate = activeBirthdayFu?.dueAt?.atZone(zoneId)?.toLocalDate()
                 val bgIndex = avatarIndexByContactId[contact.id] ?: 0
                 val initials = extractInitials(contact.name)
                 candidateYears.forEach { year ->
                     val targetDate = BirthdayInputUtils.toYearSafely(bday, year)
-                    val inDefaultYear = !targetDate.isBefore(today) && !targetDate.isAfter(defaultEnd)
-                    val inAnchorFutureWindow = !targetDate.isBefore(today) &&
+                    val inDefaultWindow = activeBirthdayFu == null &&
+                        !targetDate.isBefore(today) &&
+                        !targetDate.isAfter(defaultBirthdayEnd)
+                    val inAnchorFutureWindow = isFutureCalendarJump &&
+                        !targetDate.isBefore(today) &&
                         !targetDate.isBefore(anchorWindowStart) &&
-                        !targetDate.isAfter(anchorWindowEnd)
-                    if ((inDefaultYear || inAnchorFutureWindow) && seenBirthdayKeys.add(contact.id to targetDate)) {
+                        !targetDate.isAfter(anchorWindowEnd) &&
+                        (activeBirthdayFuDate == null || targetDate.year != activeBirthdayFuDate.year)
+                    if ((inDefaultWindow || inAnchorFutureWindow) && seenBirthdayKeys.add(contact.id to targetDate)) {
                         val daysUntil = ChronoUnit.DAYS.between(today, targetDate)
-                        val turningAge = (targetDate.year - bday.year).takeIf { it in 1..130 && bday.year > 1900 }
+                        val turningAge = FollowUp.computeTurningAge(bday, targetDate)
                         val dateLabel = if (daysUntil == 0L) "Today!" else formatFutureDaysLabel(daysUntil)
                         futureList += FutureTimelineNode.BirthdayNode(
                             id = "future-bday-${contact.id}-${targetDate}",
@@ -542,7 +656,9 @@ class TimelineViewModel(
                             dateLabel = dateLabel,
                             turningAge = turningAge,
                             photoUri = contact.photoUri,
-                            targetDate = targetDate
+                            targetDate = targetDate,
+                            followUpId = if (activeBirthdayFuDate == targetDate) activeBirthdayFu.id else null,
+                            note = activeBirthdayFu?.note ?: FollowUp.defaultBirthdayNote(contact.name)
                         )
                     }
                 }
@@ -568,7 +684,7 @@ class TimelineViewModel(
             today: LocalDate = LocalDate.now()
         ): Map<LocalDate, List<FutureTimelineNode.BirthdayNode>> {
             if (!anchorDate.minusMonths(1).isBefore(today)) return emptyMap()
-            val activeContacts = contactsMap.values.filterNot { it.isArchived }
+            val activeContacts = contactsMap.values.filterNot { it.isArchived || !it.birthdayReminderEnabled }
             val avatarIndexByContactId = activeContacts
                 .sortedBy { it.id }
                 .mapIndexed { idx, c -> c.id to (idx % 6) }
@@ -619,7 +735,7 @@ class TimelineViewModel(
 
         fun computeRecurringBirthdayMonthDays(contactsMap: Map<String, Contact>): Set<MonthDay> =
             contactsMap.values
-                .filterNot { it.isArchived }
+                .filterNot { it.isArchived || !it.birthdayReminderEnabled }
                 .mapNotNull { it.birthday?.let { b -> MonthDay.of(b.monthValue, b.dayOfMonth) } }
                 .toSet()
 

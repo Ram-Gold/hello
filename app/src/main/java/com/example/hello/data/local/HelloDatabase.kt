@@ -29,8 +29,8 @@ import com.example.hello.data.local.entity.SyncMetadataEntity
 import com.example.hello.data.local.entity.TagEntity
 
 /**
- * Main Room database for "Hello".
- * Per AGENTS.md, Room acts as a disposable, rebuildable query cache while Markdown is truth.
+ * Main Room database for "Hello" — canonical on-device source of truth (ADR-0006),
+ * exported portably via the WorkManager Export Bundle pipeline.
  */
 @Database(
     entities = [
@@ -46,7 +46,7 @@ import com.example.hello.data.local.entity.TagEntity
         CaptureFlowPresetEntity::class,
         CaptureFlowComponentEntity::class
     ],
-    version = 10,
+    version = 11,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -195,6 +195,17 @@ abstract class HelloDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(connection: SQLiteConnection) {
+                connection.execSQL(
+                    "ALTER TABLE `contacts` ADD COLUMN `birthdayReminderEnabled` INTEGER NOT NULL DEFAULT 1"
+                )
+                connection.execSQL(
+                    "ALTER TABLE `follow_ups` ADD COLUMN `kind` TEXT NOT NULL DEFAULT 'MANUAL'"
+                )
+            }
+        }
+
         @Volatile
         private var instance: HelloDatabase? = null
 
@@ -210,7 +221,7 @@ abstract class HelloDatabase : RoomDatabase() {
                 HelloDatabase::class.java,
                 DATABASE_NAME
             )
-            .addMigrations(MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
+            .addMigrations(MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
             .fallbackToDestructiveMigration(true)
             .setDriver(BundledSQLiteDriver())
             .build()

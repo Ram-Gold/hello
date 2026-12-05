@@ -28,6 +28,7 @@ import com.example.hello.data.preferences.helloDataStore
 import com.example.hello.platform.notification.CheckInDigestScheduler
 import com.example.hello.platform.notification.FollowUpAlarmScheduler
 import com.example.hello.platform.notification.FollowUpNotificationHelper
+import com.example.hello.ui.ContactDeepLinkRequest
 import com.example.hello.ui.MainAppShell
 import com.example.hello.ui.theme.HelloTheme
 import com.example.hello.ui.theme.MotionTokens
@@ -93,9 +94,35 @@ internal fun computeSplashExitFadeDelayMs(
     return remainingMs.coerceIn(0L, maxWaitMs)
 }
 
+internal fun parseContactDeepLinkRequest(
+    action: String?,
+    contactId: String?,
+    clearToHome: Boolean,
+    nonce: Long
+): ContactDeepLinkRequest? {
+    if (action != FollowUpNotificationHelper.ACTION_VIEW_CONTACT) return null
+    val trimmed = contactId?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    return ContactDeepLinkRequest(
+        contactId = trimmed,
+        clearToHome = clearToHome,
+        nonce = nonce
+    )
+}
+
+internal fun extractContactDeepLinkRequest(
+    intent: Intent?,
+    nonce: Long
+): ContactDeepLinkRequest? = parseContactDeepLinkRequest(
+    action = intent?.action,
+    contactId = intent?.getStringExtra(FollowUpNotificationHelper.EXTRA_CONTACT_ID),
+    clearToHome = intent?.getBooleanExtra(FollowUpNotificationHelper.EXTRA_CLEAR_BACK_STACK_TO_HOME, false) == true,
+    nonce = nonce
+)
+
 class MainActivity : ComponentActivity() {
 
-    private val deepLinkContactIdState = mutableStateOf<String?>(null)
+    private val deepLinkRequestState = mutableStateOf<ContactDeepLinkRequest?>(null)
+    private var nextDeepLinkNonce: Long = 1L
     private val splashHandoffGate = SplashHandoffGate()
 
     @Volatile
@@ -150,7 +177,7 @@ class MainActivity : ComponentActivity() {
             splashHandoffGate.markTimedOut()
         }
 
-        deepLinkContactIdState.value = extractContactDeepLink(intent)
+        deepLinkRequestState.value = extractContactDeepLinkRequest(intent, nextDeepLinkNonce++)
 
         // Warm Room + ContactRepository on Dispatchers.IO while the native AVD plays in SystemUI
         lifecycleScope.launch(Dispatchers.IO) {
@@ -212,7 +239,8 @@ class MainActivity : ComponentActivity() {
             ) {
                 MainAppShell(
                     preferencesRepository = preferencesRepository,
-                    initialContactId = deepLinkContactIdState.value,
+                    deepLinkRequest = deepLinkRequestState.value,
+                    onDeepLinkConsumed = { deepLinkRequestState.value = null },
                     onInitialContentReady = { splashHandoffGate.markShellContentReady() }
                 )
             }
@@ -222,16 +250,8 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        extractContactDeepLink(intent)?.let { contactId ->
-            deepLinkContactIdState.value = contactId
-        }
-    }
-
-    private fun extractContactDeepLink(intent: Intent?): String? {
-        return if (intent?.action == FollowUpNotificationHelper.ACTION_VIEW_CONTACT) {
-            intent.getStringExtra(FollowUpNotificationHelper.EXTRA_CONTACT_ID)
-        } else {
-            null
+        extractContactDeepLinkRequest(intent, nextDeepLinkNonce++)?.let { request ->
+            deepLinkRequestState.value = request
         }
     }
 

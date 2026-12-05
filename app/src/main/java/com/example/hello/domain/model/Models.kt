@@ -142,14 +142,17 @@ sealed interface UpcomingAlert {
         override val id: String,
         override val contactName: String,
         val dateText: String,
-        val contactId: String = ""
+        val contactId: String = "",
+        val note: String = "",
+        val turningAge: Int? = null
     ) : UpcomingAlert
 
     data class FollowUpReminder(
         override val id: String,
         override val contactName: String,
         val taskDescription: String,
-        val dueText: String
+        val dueText: String,
+        val contactId: String = ""
     ) : UpcomingAlert
 
     data class SerendipityPrompt(

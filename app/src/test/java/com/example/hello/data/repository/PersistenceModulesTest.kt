@@ -73,7 +73,7 @@ class PersistenceModulesTest {
             zoneId = zone
         )
         assertEquals(listOf("fu-pending"), fuAlerts.map { it.id })
-        assertEquals("Today", fuAlerts.first().dueText)
+        assertEquals("Today", (fuAlerts.first() as com.example.hello.domain.model.UpcomingAlert.FollowUpReminder).dueText)
 
         // Skip Bob for today, then verify skip list resets on the next day
         engine.skipSerendipity(bob.id, today = today)

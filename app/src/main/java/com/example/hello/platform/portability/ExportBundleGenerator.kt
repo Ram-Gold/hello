@@ -46,6 +46,7 @@ object ExportBundleGenerator {
                 append("    \"role\": ${quoteJson(c.role)},\n")
                 append("    \"company\": ${quoteJson(c.company)},\n")
                 append("    \"birthday\": ${quoteJson(c.birthday?.toString())},\n")
+                append("    \"birthdayReminderEnabled\": ${c.birthdayReminderEnabled},\n")
                 append("    \"tagIds\": [${c.tagIds.joinToString(", ") { quoteJson(it) }}],\n")
                 append("    \"phone\": ${quoteJson(c.phone)},\n")
                 append("    \"email\": ${quoteJson(c.email)},\n")
@@ -125,6 +126,7 @@ object ExportBundleGenerator {
                 append("    \"dueAt\": ${quoteJson(fu.dueAt.toString())},\n")
                 append("    \"note\": ${quoteJson(fu.note)},\n")
                 append("    \"hasExplicitTime\": ${fu.hasExplicitTime},\n")
+                append("    \"kind\": ${quoteJson(fu.kind.name)},\n")
                 append("    \"doneAt\": ${quoteJson(fu.doneAt?.toString())}\n")
                 append("  }${if (i < followUps.size - 1) "," else ""}\n")
             }

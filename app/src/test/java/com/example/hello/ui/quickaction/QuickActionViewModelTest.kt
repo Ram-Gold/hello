@@ -616,4 +616,97 @@ class QuickActionViewModelTest {
         assertFalse("Back/cancel must dismiss the composer directly instead of showing Quick Capture choice", viewModel.uiState.value.isOpen)
         assertTrue(viewModel.uiState.value.selectedContacts.isEmpty())
     }
+
+    @Test
+    fun undoLastCapture_revertsFlowAAddedContact_andIsOneShot() {
+        val initialContactCount = repository.contacts.value.size
+        val initialEncounterCount = repository.encounters.value.size
+        val initialFollowUpCount = repository.followUps.value.size
+
+        viewModel.onEvent(QuickActionUiEvent.OnSelectAddContact)
+        viewModel.onEvent(QuickActionUiEvent.OnNameChange("Elena Rostova"))
+        viewModel.onEvent(QuickActionUiEvent.OnNoteChange("Met at design meetup"))
+        viewModel.onEvent(QuickActionUiEvent.OnSelectFollowUp(7))
+        viewModel.onEvent(QuickActionUiEvent.OnQuickSaveFlowA)
+
+        assertFalse(viewModel.uiState.value.isOpen)
+        assertEquals(initialContactCount + 1, repository.contacts.value.size)
+        assertEquals(initialEncounterCount + 1, repository.encounters.value.size)
+        assertEquals(initialFollowUpCount + 1, repository.followUps.value.size)
+        assertTrue(viewModel.uiState.value.lastUndoRecord is QuickCaptureUndoRecord.AddedContact)
+
+        // Consuming userMessage for toast display must keep lastUndoRecord available for Undo tap
+        viewModel.onEvent(QuickActionUiEvent.OnDismissUserMessage)
+        assertTrue(viewModel.uiState.value.lastUndoRecord is QuickCaptureUndoRecord.AddedContact)
+
+        val undoneMessage = viewModel.undoLastCapture()
+        assertEquals("Removed Elena Rostova", undoneMessage)
+        assertEquals(initialContactCount, repository.contacts.value.size)
+        assertEquals(initialEncounterCount, repository.encounters.value.size)
+        assertEquals(initialFollowUpCount, repository.followUps.value.size)
+        assertNull(viewModel.uiState.value.lastUndoRecord)
+
+        // Strictly one-shot
+        assertNull(viewModel.undoLastCapture())
+    }
+
+    @Test
+    fun undoLastCapture_revertsFlowBEncounterAndOptionalFollowUp_andRestoresMeetCount() {
+        val target = repository.contacts.value.first()
+        val initialMeetCount = repository.getContact(target.id)!!.meetCount
+        val initialEncounterCount = repository.encounters.value.size
+        val initialFollowUpCount = repository.followUps.value.size
+
+        viewModel.onEvent(QuickActionUiEvent.OnSelectLogEncounter)
+        viewModel.onEvent(QuickActionUiEvent.OnSelectExistingContact(target))
+        viewModel.onEvent(QuickActionUiEvent.OnEncounterNoteChange("Coffee catch-up"))
+        viewModel.onEvent(QuickActionUiEvent.OnSelectFollowUp(14))
+        viewModel.onEvent(QuickActionUiEvent.OnSaveFlowBEncounter)
+
+        assertFalse(viewModel.uiState.value.isOpen)
+        assertEquals(initialEncounterCount + 1, repository.encounters.value.size)
+        assertEquals(initialFollowUpCount + 1, repository.followUps.value.size)
+        assertEquals(initialMeetCount + 1, repository.getContact(target.id)!!.meetCount)
+        assertTrue(viewModel.uiState.value.lastUndoRecord is QuickCaptureUndoRecord.LoggedEncounter)
+
+        val undoneMessage = viewModel.undoLastCapture()
+        assertEquals("Removed memory with ${target.name}", undoneMessage)
+        assertEquals(initialEncounterCount, repository.encounters.value.size)
+        assertEquals(initialFollowUpCount, repository.followUps.value.size)
+        assertEquals(initialMeetCount, repository.getContact(target.id)!!.meetCount)
+        assertNull(viewModel.uiState.value.lastUndoRecord)
+    }
+
+    @Test
+    fun singleTargetContactId_resolvesForFlowAAndSingleContactFlowB_andNullForMultiContactFlowB() {
+        // Flow A: newly added Contact exposes its ID for tappable Toast Pill navigation
+        viewModel.onEvent(QuickActionUiEvent.OnSelectAddContact)
+        viewModel.onEvent(QuickActionUiEvent.OnNameChange("Maya Lin"))
+        viewModel.onEvent(QuickActionUiEvent.OnQuickSaveFlowA)
+
+        val flowARecord = viewModel.uiState.value.lastUndoRecord
+        assertTrue(flowARecord is QuickCaptureUndoRecord.AddedContact)
+        val addedContact = repository.contacts.value.first { it.name == "Maya Lin" }
+        assertEquals(addedContact.id, flowARecord?.singleTargetContactId())
+
+        // Flow B (single Contact): logged encounter exposes that single Contact's ID
+        val firstContact = repository.contacts.value[0]
+        val secondContact = repository.contacts.value[1]
+        viewModel.onEvent(QuickActionUiEvent.OnSelectLogEncounter)
+        viewModel.onEvent(QuickActionUiEvent.OnSelectExistingContact(firstContact))
+        viewModel.onEvent(QuickActionUiEvent.OnSaveFlowBEncounter)
+
+        val singleFlowBRecord = viewModel.uiState.value.lastUndoRecord
+        assertTrue(singleFlowBRecord is QuickCaptureUndoRecord.LoggedEncounter)
+        assertEquals(firstContact.id, singleFlowBRecord?.singleTargetContactId())
+
+        // Flow B (multi-Contact): 2+ Contacts remain non-tappable (null)
+        viewModel.onEvent(QuickActionUiEvent.OnSelectLogEncounter)
+        viewModel.onEvent(QuickActionUiEvent.OnSetFlowBParticipants(listOf(firstContact, secondContact)))
+        viewModel.onEvent(QuickActionUiEvent.OnSaveFlowBEncounter)
+
+        val multiFlowBRecord = viewModel.uiState.value.lastUndoRecord as? QuickCaptureUndoRecord.LoggedEncounter
+        assertEquals(listOf(firstContact.id, secondContact.id), multiFlowBRecord?.participantContactIds)
+        assertNull(multiFlowBRecord?.singleTargetContactId())
+    }
 }

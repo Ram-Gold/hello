@@ -1,5 +1,6 @@
 package com.example.hello.ui.quickaction
 
+import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.os.Build
@@ -51,14 +52,17 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.hello.HelloApplication
+import com.example.hello.MainActivity
 import com.example.hello.data.local.HelloDatabase
 import com.example.hello.data.preferences.DataStoreUserPreferencesRepository
 import com.example.hello.data.preferences.ThemeMode
 import com.example.hello.data.preferences.ThemeStyle
 import com.example.hello.data.preferences.helloDataStore
 import com.example.hello.data.repository.ContactRepository
+import com.example.hello.domain.model.RelationshipTerminology
 import com.example.hello.platform.location.LocationService
 import com.example.hello.platform.notification.FollowUpAlarmScheduler
+import com.example.hello.platform.notification.FollowUpNotificationHelper
 import com.example.hello.ui.components.HelloToastHost
 import com.example.hello.ui.components.HelloToastMotionDefaults
 import com.example.hello.ui.components.LocalReducedMotion
@@ -74,6 +78,16 @@ import com.example.hello.ui.navigation.predictiveSheetDismiss
 import com.example.hello.ui.navigation.resolveSheetScrimAlpha
 import com.example.hello.ui.quickaction.components.QuickCaptureComposerCard
 import com.example.hello.ui.theme.HelloTheme
+
+internal fun createWidgetContactProfileIntent(context: Context, contactId: String): Intent =
+    Intent(context, MainActivity::class.java).apply {
+        action = FollowUpNotificationHelper.ACTION_VIEW_CONTACT
+        putExtra(FollowUpNotificationHelper.EXTRA_CONTACT_ID, contactId)
+        putExtra(FollowUpNotificationHelper.EXTRA_CLEAR_BACK_STACK_TO_HOME, true)
+        flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+            Intent.FLAG_ACTIVITY_CLEAR_TOP or
+            Intent.FLAG_ACTIVITY_SINGLE_TOP
+    }
 
 /**
  * Dedicated ultra-fast (<50ms cold start) Quick Add activity launched directly from home screen / Glance widget.
@@ -222,6 +236,7 @@ class QuickCaptureActivity : ComponentActivity() {
                     val inlineToastJob = remember { arrayOfNulls<Job>(1) }
                     val confirmationToastHostState = remember { SnackbarHostState() }
                     var confirmationMessage by remember { mutableStateOf<String?>(null) }
+                    var confirmationTargetContactId by remember { mutableStateOf<String?>(null) }
                     val isShowingSaveConfirmation = confirmationMessage != null
 
                     var innerStepBackProgress by remember { mutableFloatStateOf(0f) }
@@ -233,6 +248,7 @@ class QuickCaptureActivity : ComponentActivity() {
                     LaunchedEffect(reopenSignal) {
                         if (reopenSignal > 0) {
                             confirmationMessage = null
+                            confirmationTargetContactId = null
                             confirmationToastHostState.currentSnackbarData?.dismiss()
                             imeController.setAutoDismissEnabled(true)
                         }
@@ -240,6 +256,7 @@ class QuickCaptureActivity : ComponentActivity() {
 
                     BackHandler(enabled = isShowingSaveConfirmation) {
                         confirmationMessage = null
+                        confirmationTargetContactId = null
                         confirmationToastHostState.currentSnackbarData?.dismiss()
                         finishWithoutExitFlash()
                     }
@@ -291,6 +308,7 @@ class QuickCaptureActivity : ComponentActivity() {
                                 imeController.setAutoDismissEnabled(false)
                                 keyboardController?.hide()
                                 helloHaptics.perform(SemanticHapticType.SUCCESS_CONFIRMATION)
+                                confirmationTargetContactId = uiState.lastUndoRecord?.singleTargetContactId()
                                 confirmationMessage = outcome.message
                             }
                             WidgetImePlacement.CloseOutcome.FinishImmediately -> {
@@ -309,7 +327,8 @@ class QuickCaptureActivity : ComponentActivity() {
                         val result = confirmationToastHostState.showHelloToast(
                             message = message,
                             actionLabel = if (canUndo) "Undo" else null,
-                            durationMs = WidgetImePlacement.SAVE_CONFIRMATION_TOAST_DURATION_MS
+                            durationMs = WidgetImePlacement.SAVE_CONFIRMATION_TOAST_DURATION_MS,
+                            targetContactId = confirmationTargetContactId
                         )
                         if (result == SnackbarResult.ActionPerformed) {
                             helloHaptics.perform(SemanticHapticType.MODE_TOGGLE)
@@ -361,6 +380,7 @@ class QuickCaptureActivity : ComponentActivity() {
                                 ) {
                                     if (isShowingSaveConfirmation) {
                                         confirmationMessage = null
+                                        confirmationTargetContactId = null
                                         confirmationToastHostState.currentSnackbarData?.dismiss()
                                         finishWithoutExitFlash()
                                     } else if (uiState.hasOpenSubOverlay) {
@@ -382,6 +402,7 @@ class QuickCaptureActivity : ComponentActivity() {
                             ) {
                                 QuickCaptureComposerCard(
                                     uiState = uiState,
+                                    preferredTerminology = userPreferences?.preferredTerminology ?: RelationshipTerminology.DEFAULT,
                                     onEvent = { event ->
                                         when (event) {
                                             is QuickActionUiEvent.OnDismiss -> {
@@ -408,6 +429,12 @@ class QuickCaptureActivity : ComponentActivity() {
                         // Post-save Toast Pill with Hello Mark Motion anchored above navigation bar
                         HelloToastHost(
                             hostState = confirmationToastHostState,
+                            onToastBodyClick = { contactId ->
+                                confirmationMessage = null
+                                confirmationTargetContactId = null
+                                startActivity(createWidgetContactProfileIntent(this@QuickCaptureActivity, contactId))
+                                finishWithoutExitFlash()
+                            },
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .navigationBarsPadding()

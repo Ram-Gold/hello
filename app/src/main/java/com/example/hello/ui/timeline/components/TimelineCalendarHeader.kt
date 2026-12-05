@@ -27,8 +27,6 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -64,6 +62,7 @@ import java.time.MonthDay
 import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
 import java.util.Locale
+import com.example.hello.ui.components.HelloIcons
 
 internal object TimelineCalendarStripDefaults {
     const val CENTER_PAGE = 5000
@@ -159,7 +158,7 @@ fun TimelineCalendarHeader(
                 .padding(horizontal = 20.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Row 1: Notion Calendar Minimalist Header — Short Date ("Thu, Nov 25 ▾") + Today pill + Calendar button
+            // Row 1: Minimalist Timeline Calendar Header — Short Date ("Thu, Nov 25 ▾") + Today pill
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -168,7 +167,7 @@ fun TimelineCalendarHeader(
                 Row(
                     modifier = Modifier
                         .weight(1f)
-                        .defaultMinSize(minHeight = 44.dp)
+                        .defaultMinSize(minHeight = 48.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .clickable {
                             haptics.perform(SemanticHapticType.MODE_TOGGLE)
@@ -180,66 +179,51 @@ fun TimelineCalendarHeader(
                 ) {
                     Text(
                         text = TimelineViewModel.formatCalendarHeaderTitle(selectedDate, today),
-                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
                     )
                     Icon(
-                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        imageVector = HelloIcons.ChevronDown,
                         contentDescription = "Open calendar",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(20.dp)
                     )
                 }
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                AnimatedVisibility(
+                    visible = selectedDate != today,
+                    enter = if (isReducedMotion) fadeIn(snap()) else fadeIn(tween(150)) + scaleIn(initialScale = 0.92f),
+                    exit = if (isReducedMotion) fadeOut(snap()) else fadeOut(tween(120)) + scaleOut(targetScale = 0.92f)
                 ) {
-                    AnimatedVisibility(
-                        visible = selectedDate != today,
-                        enter = if (isReducedMotion) fadeIn(snap()) else fadeIn(tween(150)) + scaleIn(initialScale = 0.92f),
-                        exit = if (isReducedMotion) fadeOut(snap()) else fadeOut(tween(120)) + scaleOut(targetScale = 0.92f)
+                    Box(
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .clickable(
+                                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                indication = null
+                            ) {
+                                haptics.perform(SemanticHapticType.MODE_TOGGLE)
+                                onJumpToToday()
+                            },
+                        contentAlignment = Alignment.Center
                     ) {
                         Box(
                             modifier = Modifier
                                 .height(28.dp)
                                 .clip(CircleShape)
                                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                .clickable {
-                                    haptics.perform(SemanticHapticType.MODE_TOGGLE)
-                                    onJumpToToday()
-                                }
                                 .padding(horizontal = 12.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = "Today",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                         }
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surfaceContainer)
-                            .clickable {
-                                haptics.perform(SemanticHapticType.MODE_TOGGLE)
-                                onOpenDatePicker()
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_feather_calendar),
-                            contentDescription = "Open calendar",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp)
-                        )
                     }
                 }
             }

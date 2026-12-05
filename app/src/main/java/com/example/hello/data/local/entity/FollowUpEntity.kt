@@ -4,6 +4,7 @@ import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.example.hello.domain.model.FollowUp
+import com.example.hello.domain.model.FollowUpKind
 import java.time.Instant
 
 @Entity(
@@ -21,7 +22,8 @@ data class FollowUpEntity(
     val dueAt: Instant,
     val note: String,
     val doneAt: Instant? = null,
-    val hasExplicitTime: Boolean = false
+    val hasExplicitTime: Boolean = false,
+    val kind: String = FollowUpKind.MANUAL.name
 )
 
 fun FollowUp.toEntity(): FollowUpEntity = FollowUpEntity(
@@ -30,7 +32,8 @@ fun FollowUp.toEntity(): FollowUpEntity = FollowUpEntity(
     dueAt = dueAt,
     note = note,
     doneAt = doneAt,
-    hasExplicitTime = hasExplicitTime
+    hasExplicitTime = hasExplicitTime,
+    kind = kind.name
 )
 
 fun FollowUpEntity.toDomain(participantIds: List<String> = emptyList()): FollowUp = FollowUp(
@@ -40,5 +43,6 @@ fun FollowUpEntity.toDomain(participantIds: List<String> = emptyList()): FollowU
     dueAt = dueAt,
     note = note,
     doneAt = doneAt,
-    hasExplicitTime = hasExplicitTime
+    hasExplicitTime = hasExplicitTime,
+    kind = FollowUpKind.fromStored(kind)
 )

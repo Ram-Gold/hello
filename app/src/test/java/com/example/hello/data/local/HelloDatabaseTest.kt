@@ -237,6 +237,80 @@ class HelloDatabaseTest {
     }
 
     @Test
+    fun migration10To11_addsBirthdayReminderEnabledAndFollowUpKind() {
+        val connection = androidx.sqlite.driver.bundled.BundledSQLiteDriver().open(":memory:")
+        try {
+            connection.prepare(
+                """
+                CREATE TABLE `contacts` (
+                    `id` TEXT NOT NULL,
+                    `name` TEXT NOT NULL,
+                    `aliases` TEXT NOT NULL,
+                    `role` TEXT,
+                    `company` TEXT,
+                    `birthday` TEXT,
+                    `phone` TEXT,
+                    `email` TEXT,
+                    `tagIds` TEXT NOT NULL,
+                    `notes` TEXT NOT NULL,
+                    `photoUri` TEXT,
+                    `notionistConfig` TEXT,
+                    `firstMetAt` TEXT,
+                    `lastMetAt` TEXT,
+                    `meetCount` INTEGER NOT NULL,
+                    `isArchived` INTEGER NOT NULL,
+                    `isFavorite` INTEGER NOT NULL,
+                    `updatedAt` TEXT,
+                    `customProperties` TEXT NOT NULL,
+                    PRIMARY KEY(`id`)
+                )
+                """.trimIndent()
+            ).use { it.step() }
+
+            connection.prepare(
+                """
+                CREATE TABLE `follow_ups` (
+                    `id` TEXT NOT NULL,
+                    `contactId` TEXT NOT NULL,
+                    `dueAt` TEXT NOT NULL,
+                    `note` TEXT NOT NULL,
+                    `doneAt` TEXT,
+                    `hasExplicitTime` INTEGER NOT NULL DEFAULT 0,
+                    PRIMARY KEY(`id`)
+                )
+                """.trimIndent()
+            ).use { it.step() }
+
+            connection.prepare(
+                """
+                INSERT INTO `contacts` (`id`, `name`, `aliases`, `birthday`, `tagIds`, `notes`, `meetCount`, `isArchived`, `isFavorite`, `customProperties`)
+                VALUES ('c-mig-11', 'Grace Hopper', '', '1906-12-09', '', '', 1, 0, 0, '')
+                """.trimIndent()
+            ).use { it.step() }
+
+            connection.prepare(
+                """
+                INSERT INTO `follow_ups` (`id`, `contactId`, `dueAt`, `note`, `doneAt`, `hasExplicitTime`)
+                VALUES ('fu-mig-11', 'c-mig-11', '2026-12-09T09:00:00Z', 'Call Grace', NULL, 0)
+                """.trimIndent()
+            ).use { it.step() }
+
+            HelloDatabase.MIGRATION_10_11.migrate(connection)
+
+            connection.prepare("SELECT `birthdayReminderEnabled` FROM `contacts` WHERE `id` = 'c-mig-11'").use { stmt ->
+                assertTrue(stmt.step())
+                assertEquals(1L, stmt.getLong(0))
+            }
+            connection.prepare("SELECT `kind` FROM `follow_ups` WHERE `id` = 'fu-mig-11'").use { stmt ->
+                assertTrue(stmt.step())
+                assertEquals("MANUAL", stmt.getText(0))
+            }
+        } finally {
+            connection.close()
+        }
+    }
+
+    @Test
     fun followUpEntity_preservesDoneAtAndHasExplicitTimeInRoom() = runTest {
         database = HelloDatabase.createInMemory(context)
         val now = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MILLIS)

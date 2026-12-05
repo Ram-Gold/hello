@@ -18,9 +18,9 @@ Review-stage judgement calls for the Hello Android codebase. Mechanical checks (
 
 - **Unidirectional Data Flow (UDF)**: Keep screens on immutable `UiState`, sealed `UiEvent`, and `StateFlow` exposed from `ViewModel`. Keep `ui/` free of direct Room or filesystem calls.
 - **Keep `ContactSummary` projections in sync**: Any field added to `ContactSummary` (e.g., `nicknames`) must stay synchronized across Room mapping (`ContactEntity.toSummary`), domain mapping (`Contact.toSummary`), in-memory mutations (`ContactRepository.updateContact`), and sample seeds (`SeedDataFactory.createSampleContactSummaries()`).
-- **Deterministic tests**: Pass `Dispatchers.Unconfined` (or a `TestDispatcher`) when unit-testing ViewModels that collect repository flows on `ioDispatcher` to avoid `Dispatchers.IO` races.
+- **Deterministic tests**: Pass `Dispatchers.Unconfined` (or a `TestDispatcher`) for `ioDispatcher` when unit-testing repository flows, and call `Dispatchers.setMain(Dispatchers.Unconfined)` / `Dispatchers.resetMain()` in `@Before` / `@After` for any JVM test instantiating a `ViewModel` that uses `viewModelScope`.
 
 ## UI Copy & Terminology
 
-- **Use `GLOSSARY.md` terms** (`Contact`, `Nickname`, `Encounter`, `Place`, `Tag`, `Reminder`).
+- **Use `GLOSSARY.md` plain-language terms** (`Contact`, `Nickname`, `Memory`, `Place`, `Tag`, `Reminder`, `Quick Add`, `Add Button`, `Bottom Bar`). Never expose internal implementation or engineering jargon (`Taxonomy`, `FAB`, `Speed Dial`, `Encounter`, `FollowUp`, `Serendipity`, `Digest`, `SQLite Truth`, `WorkManager`, `Room + FTS5`, `Doze-safe`, `Notionist`, `Avatar Playground`, `Onboarding`) in user-facing UI copy.
 - **Write plain, human UI copy**: Avoid em dashes and overly formal AI-style phrasing in user-facing labels, placeholders, and helper text.

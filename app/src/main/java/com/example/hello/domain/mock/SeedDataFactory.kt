@@ -246,14 +246,5 @@ object SeedDataFactory {
         return map
     }
 
-    fun createInitialEncounters(): List<Encounter> {
-        val list = MockDataProvider.encounters.toMutableList()
-        MockDataProvider.encounters.filter { it.contactId == MockDataProvider.contactSarah.id }.forEach { enc ->
-            list.add(enc.copy(id = "enc-c8-${enc.id}", contactId = "c-8"))
-        }
-        MockDataProvider.encounters.filter { it.contactId == MockDataProvider.contactAlex.id }.forEach { enc ->
-            list.add(enc.copy(id = "enc-c1-${enc.id}", contactId = "c-1"))
-        }
-        return list
-    }
+    fun createInitialEncounters(): List<Encounter> = MockDataProvider.encounters.toList()
 }

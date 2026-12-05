@@ -9,6 +9,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.Canvas
@@ -20,35 +21,31 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Cake
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.EditNote
-import androidx.compose.material.icons.rounded.LocationOn
-import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.Replay
-import androidx.compose.material.icons.rounded.Snooze
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -83,7 +80,9 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.hello.ui.components.HelloDatePickerDialog
+import com.example.hello.ui.components.HelloAlertDialog
 import com.example.hello.ui.components.LocalReducedMotion
+import com.example.hello.ui.components.tactilePressScale
 import com.example.hello.ui.components.ParticipantAvatar
 import com.example.hello.ui.components.SelectableAvatarBadge
 import com.example.hello.ui.components.StackedAvatarBadges
@@ -92,11 +91,14 @@ import com.example.hello.ui.haptics.SemanticHapticType
 import com.example.hello.ui.navigation.ScrubbablePredictiveBackHandler
 import com.example.hello.ui.navigation.predictiveSelectionTrayExit
 import com.example.hello.ui.theme.HelloTheme
+import com.example.hello.ui.theme.LocalIsDarkTheme
+import com.example.hello.ui.theme.UpcomingAlertBadgeTokens
 import com.example.hello.ui.timeline.components.TimelineCalendarHeader
 import com.example.hello.ui.timeline.components.TimelineSelectionActionTray
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import java.time.LocalDate
+import com.example.hello.ui.components.HelloIcons
 
 private const val CONTENT_TYPE_QUIET_DAY = "timeline_quiet_day"
 private const val CONTENT_TYPE_DAY_HEADER = "timeline_day_header"
@@ -302,12 +304,25 @@ fun TimelineScreen(
     ) {
         Column(
             modifier = Modifier
+                .align(Alignment.TopCenter)
+                .widthIn(max = 680.dp)
                 .fillMaxSize()
-                .padding(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() / 2)
+                .padding(
+                    top = WindowInsets.statusBars
+                        .union(WindowInsets.displayCutout)
+                        .asPaddingValues()
+                        .calculateTopPadding() + 12.dp
+                )
         ) {
             // 1. Interactive Timeline Calendar Header / Selection Contextual Header
+            val headerEnterMs = if (isReducedMotion) 0 else 180
+            val headerExitMs = if (isReducedMotion) 0 else 130
             AnimatedContent(
                 targetState = uiState.isSelectionMode,
+                transitionSpec = {
+                    fadeIn(androidx.compose.animation.core.tween(headerEnterMs, easing = com.example.hello.ui.theme.MotionTokens.StrongEaseOut)) togetherWith
+                        fadeOut(androidx.compose.animation.core.tween(headerExitMs, easing = com.example.hello.ui.theme.MotionTokens.StrongEaseOut))
+                },
                 label = "TimelineHeaderTransition"
             ) { isSelectionMode ->
                 if (isSelectionMode) {
@@ -338,6 +353,7 @@ fun TimelineScreen(
                     .fillMaxWidth()
                     .weight(1f)
             ) {
+                val navBarBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
@@ -345,7 +361,7 @@ fun TimelineScreen(
                         start = 20.dp,
                         end = 20.dp,
                         top = 0.dp,
-                        bottom = 128.dp
+                        bottom = 128.dp + navBarBottomInset
                     )
                 ) {
                     // Future Horizon Section (Monotonic Descending: Furthest Future -> Tomorrow)
@@ -360,7 +376,7 @@ fun TimelineScreen(
                             }
                             insertedQuietFutureInList = true
                         }
-                        stickyHeader(key = "future-header-${group.date}", contentType = CONTENT_TYPE_DAY_HEADER) {
+                        item(key = "future-header-${group.date}", contentType = CONTENT_TYPE_DAY_HEADER) {
                             TimelineDayStickyHeader(
                                 label = group.headerLabel,
                                 isFuture = true
@@ -379,7 +395,8 @@ fun TimelineScreen(
                             val isFirstInGroup = index == 0
                             val isLastInGroup = index == group.items.lastIndex && groupIndex < futureAboveTodayGroups.lastIndex
                             val isSelected = node.id in uiState.selectedNodeIds
-                            val isFollowUp = node is FutureTimelineNode.FollowUpNode
+                            val isSelectableFuture = node is FutureTimelineNode.FollowUpNode ||
+                                (node is FutureTimelineNode.BirthdayNode && node.followUpId != null)
 
                             FutureTimelineNodeRow(
                                 node = node,
@@ -389,7 +406,7 @@ fun TimelineScreen(
                                 isSelectionMode = uiState.isSelectionMode,
                                 onClick = {
                                     if (uiState.isSelectionMode) {
-                                        if (isFollowUp) {
+                                        if (isSelectableFuture) {
                                             onEvent(TimelineUiEvent.OnToggleSelectNode(node.id))
                                         }
                                     } else if (node is FutureTimelineNode.FollowUpNode && node.participants.size > 1) {
@@ -398,7 +415,7 @@ fun TimelineScreen(
                                         onContactClick(node.contactId)
                                     }
                                 },
-                                onLongClick = if (isFollowUp) {
+                                onLongClick = if (isSelectableFuture) {
                                     { onEvent(TimelineUiEvent.OnNodeLongClick(node.id)) }
                                 } else null,
                                 onMarkDone = { followUpId ->
@@ -445,7 +462,8 @@ fun TimelineScreen(
                         }
                     ) { index, node ->
                         val isSelected = node.id in uiState.selectedNodeIds
-                        val isFollowUp = node is FutureTimelineNode.FollowUpNode
+                        val isSelectableFuture = node is FutureTimelineNode.FollowUpNode ||
+                            (node is FutureTimelineNode.BirthdayNode && node.followUpId != null)
                         FutureTimelineNodeRow(
                             node = node,
                             isFirst = index == 0,
@@ -454,14 +472,14 @@ fun TimelineScreen(
                             isSelectionMode = uiState.isSelectionMode,
                             onClick = {
                                 if (uiState.isSelectionMode) {
-                                    if (isFollowUp) onEvent(TimelineUiEvent.OnToggleSelectNode(node.id))
+                                    if (isSelectableFuture) onEvent(TimelineUiEvent.OnToggleSelectNode(node.id))
                                 } else if (node is FutureTimelineNode.FollowUpNode && node.participants.size > 1) {
                                     chooserParticipants = node.participants
                                 } else {
                                     onContactClick(node.contactId)
                                 }
                             },
-                            onLongClick = if (isFollowUp) {
+                            onLongClick = if (isSelectableFuture) {
                                 { onEvent(TimelineUiEvent.OnNodeLongClick(node.id)) }
                             } else null,
                             onMarkDone = { onEvent(TimelineUiEvent.OnMarkFollowUpDone(it)) },
@@ -513,7 +531,7 @@ fun TimelineScreen(
                     if (pastBelowTodayDates.isEmpty() && todayPastItems.isEmpty() && todayFutureItems.isEmpty() && futureAboveTodayGroups.isEmpty() && !showQuietPast) {
                         item(key = "empty-past", contentType = CONTENT_TYPE_EMPTY_PAST) {
                             EmptyTimelineStateCard(
-                                title = "No encounters logged yet",
+                                title = "No memories yet",
                                 subtitle = "People you add or meet again will form your living timeline.",
                                 illustrationRes = R.drawable.ic_empty_timeline_past,
                                 illustrationHeight = 112.dp
@@ -614,8 +632,8 @@ fun TimelineScreen(
         // Floating Action Tray on the right edge
         AnimatedVisibility(
             visible = uiState.isSelectionMode,
-            enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
-            exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut(),
+            enter = com.example.hello.ui.components.selectionTrayEnterTransition(isReducedMotion),
+            exit = com.example.hello.ui.components.selectionTrayExitTransition(isReducedMotion),
             modifier = Modifier
                 .align(Alignment.CenterEnd)
                 .padding(end = 16.dp)
@@ -629,24 +647,25 @@ fun TimelineScreen(
 
         // Batch Deletion Confirmation Dialog
         if (uiState.isDeleteConfirmationVisible) {
-            val encCount = uiState.pastNodes.count { it.id in uiState.selectedNodeIds }
-            val fuCount = uiState.futureNodes.filterIsInstance<FutureTimelineNode.FollowUpNode>().count { it.id in uiState.selectedNodeIds }
+            val encCount = uiState.pastNodes.count { !it.isCompletedReminder && it.id in uiState.selectedNodeIds }
+            val completedFuCount = uiState.pastNodes.count { it.isCompletedReminder && it.id in uiState.selectedNodeIds }
+            val futureFuCount = uiState.futureNodes.count { node ->
+                node.id in uiState.selectedNodeIds && (
+                    node is FutureTimelineNode.FollowUpNode ||
+                        (node is FutureTimelineNode.BirthdayNode && node.followUpId != null)
+                    )
+            }
+            val fuCount = futureFuCount + completedFuCount
             val titleText = when {
-                encCount > 0 && fuCount > 0 -> "Delete $encCount encounter${if (encCount > 1) "s" else ""} and $fuCount follow-up${if (fuCount > 1) "s" else ""}?"
-                encCount > 0 -> "Delete $encCount encounter${if (encCount > 1) "s" else ""}?"
-                fuCount > 0 -> "Delete $fuCount follow-up${if (fuCount > 1) "s" else ""}?"
+                encCount > 0 && fuCount > 0 -> "Delete $encCount ${if (encCount > 1) "memories" else "memory"} and $fuCount reminder${if (fuCount > 1) "s" else ""}?"
+                encCount > 0 -> "Delete $encCount ${if (encCount > 1) "memories" else "memory"}?"
+                fuCount > 0 -> "Delete $fuCount reminder${if (fuCount > 1) "s" else ""}?"
                 else -> "Delete selected items?"
             }
 
-            AlertDialog(
+            HelloAlertDialog(
                 onDismissRequest = { onEvent(TimelineUiEvent.OnDismissDeleteDialog) },
-                title = {
-                    Text(
-                        text = titleText,
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                },
+                title = titleText,
                 text = {
                     Text(
                         text = "These records will be permanently removed from your timeline and device.",
@@ -675,9 +694,7 @@ fun TimelineScreen(
                     ) {
                         Text("Cancel")
                     }
-                },
-                shape = RoundedCornerShape(24.dp),
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                }
             )
         }
 
@@ -688,7 +705,7 @@ fun TimelineScreen(
                 title = {
                     Text(
                         text = "Open profile",
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold)
                     )
                 },
                 text = {
@@ -764,7 +781,7 @@ private fun TimelineSelectionHeader(
         Text(
             text = "$selectedCount selected",
             style = MaterialTheme.typography.headlineMedium,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f)
         )
@@ -776,10 +793,10 @@ private fun TimelineSelectionHeader(
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                 contentColor = MaterialTheme.colorScheme.onSurface
             ),
-            modifier = Modifier.size(44.dp)
+            modifier = Modifier.size(48.dp)
         ) {
             Icon(
-                imageVector = Icons.Rounded.Close,
+                imageVector = HelloIcons.X,
                 contentDescription = "Cancel selection",
                 modifier = Modifier.size(20.dp)
             )
@@ -818,7 +835,7 @@ private fun QuietDayTimelineRow(
                 modifier = Modifier.weight(1f)
             ) {
                 Text(
-                    text = "Quiet day — nothing scheduled or logged",
+                    text = "Quiet day, nothing scheduled or logged",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
@@ -933,7 +950,7 @@ private fun TodayTimelineAnchor(
                 Text(
                     text = todayLabel,
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.Medium,
                         letterSpacing = 0.8.sp
                     ),
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -941,6 +958,25 @@ private fun TodayTimelineAnchor(
                 )
             }
         }
+    }
+}
+
+internal fun formatBirthdayNodeDescription(node: FutureTimelineNode.BirthdayNode): String {
+    if (node.daysUntil < 0L) {
+        return when {
+            node.note.isNotBlank() && !node.note.contains("upcoming", ignoreCase = true) -> node.note
+            node.turningAge != null -> "${node.contactName} turned ${node.turningAge}"
+            else -> "${node.contactName}'s birthday"
+        }
+    }
+    val isToday = node.daysUntil == 0L
+    return when {
+        node.note.isNotBlank() && node.turningAge != null -> "Turning ${node.turningAge} · ${node.note}"
+        node.note.isNotBlank() -> node.note
+        isToday && node.turningAge != null -> "Turning ${node.turningAge} today! Send warm wishes and celebrate"
+        isToday -> "Today is ${node.contactName}'s birthday! Celebrate together"
+        node.turningAge != null -> "Turning ${node.turningAge}. Send a warm birthday note"
+        else -> "Upcoming birthday. Send a warm birthday note"
     }
 }
 
@@ -1112,7 +1148,7 @@ private fun FutureTimelineNodeRow(
                         Column(modifier = Modifier.weight(1f, fill = false)) {
                             Text(
                                 text = node.contactName,
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                                 color = contentColor,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -1138,35 +1174,51 @@ private fun FutureTimelineNodeRow(
                             lineHeight = 20.sp
                         )
                         if (!isSelectionMode) {
+                            val doneInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                            val snoozeInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 FilledTonalButton(
                                     onClick = { onMarkDone(node.followUpId) },
+                                    interactionSource = doneInteraction,
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                                    modifier = Modifier.height(32.dp),
-                                    shape = RoundedCornerShape(12.dp)
+                                    modifier = Modifier
+                                        .height(34.dp)
+                                        .tactilePressScale(doneInteraction),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.filledTonalButtonColors(
+                                        containerColor = MaterialTheme.colorScheme.primary,
+                                        contentColor = MaterialTheme.colorScheme.onPrimary
+                                    )
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.Check,
+                                        imageVector = HelloIcons.Check,
                                         contentDescription = null,
                                         modifier = Modifier.size(14.dp)
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text(
                                         text = "Done",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium)
                                     )
                                 }
-                                OutlinedButton(
+                                FilledTonalButton(
                                     onClick = { onSnooze(node.followUpId) },
+                                    interactionSource = snoozeInteraction,
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                                    modifier = Modifier.height(32.dp),
-                                    shape = RoundedCornerShape(12.dp)
+                                    modifier = Modifier
+                                        .height(34.dp)
+                                        .tactilePressScale(snoozeInteraction),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.filledTonalButtonColors(
+                                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        contentColor = MaterialTheme.colorScheme.onSurface
+                                    )
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.Snooze,
+                                        imageVector = HelloIcons.Clock,
                                         contentDescription = null,
                                         modifier = Modifier.size(14.dp)
                                     )
@@ -1181,39 +1233,104 @@ private fun FutureTimelineNodeRow(
                     }
                     is FutureTimelineNode.BirthdayNode -> {
                         val isToday = node.daysUntil == 0L
-                        val bdayDescription = when {
-                            isToday && node.turningAge != null -> "Turning ${node.turningAge} today! Send warm wishes and celebrate"
-                            isToday -> "Today is ${node.contactName}'s birthday! Celebrate together"
-                            node.turningAge != null -> "Turning ${node.turningAge}. Send a warm birthday note"
-                            else -> "Upcoming birthday. Send a warm birthday note"
-                        }
+                        val bdayDescription = formatBirthdayNodeDescription(node)
                         Text(
                             text = bdayDescription,
                             style = MaterialTheme.typography.bodyMedium,
                             color = secondaryContentColor,
                             lineHeight = 20.sp
                         )
-                        if (isToday) {
-                            Spacer(modifier = Modifier.height(10.dp))
-                            FilledTonalButton(
-                                onClick = onLogMet,
-                                shape = RoundedCornerShape(10.dp),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                                colors = ButtonDefaults.filledTonalButtonColors(
-                                    containerColor = MaterialTheme.colorScheme.primary,
-                                    contentColor = MaterialTheme.colorScheme.onPrimary
-                                )
+                        if (!isSelectionMode && (node.followUpId != null || isToday)) {
+                            val doneInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                            val snoozeInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                            @OptIn(ExperimentalLayoutApi::class)
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.EditNote,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = "Log Encounter",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold)
-                                )
+                                if (node.followUpId != null) {
+                                    FilledTonalButton(
+                                        onClick = { onMarkDone(node.followUpId) },
+                                        interactionSource = doneInteraction,
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                        modifier = Modifier
+                                            .height(34.dp)
+                                            .tactilePressScale(doneInteraction),
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = ButtonDefaults.filledTonalButtonColors(
+                                            containerColor = MaterialTheme.colorScheme.primary,
+                                            contentColor = MaterialTheme.colorScheme.onPrimary
+                                        )
+                                    ) {
+                                        Icon(
+                                            imageVector = HelloIcons.Check,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(
+                                            text = "Done",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium)
+                                        )
+                                    }
+                                    FilledTonalButton(
+                                        onClick = { onSnooze(node.followUpId) },
+                                        interactionSource = snoozeInteraction,
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                        modifier = Modifier
+                                            .height(34.dp)
+                                            .tactilePressScale(snoozeInteraction),
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = ButtonDefaults.filledTonalButtonColors(
+                                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                            contentColor = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    ) {
+                                        Icon(
+                                            imageVector = HelloIcons.Clock,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(
+                                            text = "Snooze",
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                    }
+                                }
+                                if (isToday) {
+                                    FilledTonalButton(
+                                        onClick = onLogMet,
+                                        shape = RoundedCornerShape(12.dp),
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                        modifier = Modifier.height(34.dp),
+                                        colors = ButtonDefaults.filledTonalButtonColors(
+                                            containerColor = if (node.followUpId == null) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.surfaceContainerHigh
+                                            },
+                                            contentColor = if (node.followUpId == null) {
+                                                MaterialTheme.colorScheme.onPrimary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurface
+                                            }
+                                        )
+                                    ) {
+                                        Icon(
+                                            imageVector = HelloIcons.Edit,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(
+                                            text = "Add Memory",
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold)
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -1225,14 +1342,26 @@ private fun FutureTimelineNodeRow(
 
 @Composable
 private fun FutureNodeTypeBadge(node: FutureTimelineNode) {
+    val badgeTokens = UpcomingAlertBadgeTokens.forTheme(LocalIsDarkTheme.current)
+    val isBirthday = node is FutureTimelineNode.BirthdayNode
     val (icon, label) = when (node) {
-        is FutureTimelineNode.FollowUpNode -> Icons.Rounded.NotificationsActive to "Next Note"
-        is FutureTimelineNode.BirthdayNode -> Icons.Rounded.Cake to "Birthday"
+        is FutureTimelineNode.FollowUpNode -> HelloIcons.BellRing to "Next Note"
+        is FutureTimelineNode.BirthdayNode -> HelloIcons.Gift to "Birthday"
+    }
+    val containerColor = if (isBirthday) {
+        badgeTokens.birthdayContainer
+    } else {
+        MaterialTheme.colorScheme.secondaryContainer
+    }
+    val contentColor = if (isBirthday) {
+        badgeTokens.birthdayContent
+    } else {
+        MaterialTheme.colorScheme.onSecondaryContainer
     }
 
     Surface(
         shape = RoundedCornerShape(10.dp),
-        color = MaterialTheme.colorScheme.secondaryContainer
+        color = containerColor
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -1242,13 +1371,13 @@ private fun FutureNodeTypeBadge(node: FutureTimelineNode) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                tint = contentColor,
                 modifier = Modifier.size(12.dp)
             )
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.onSecondaryContainer
+                color = contentColor
             )
         }
     }
@@ -1405,7 +1534,7 @@ private fun PastTimelineNodeRow(
                         Column(modifier = Modifier.weight(1f, fill = false)) {
                             Text(
                                 text = node.contactName,
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                                 color = contentColor,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -1418,15 +1547,16 @@ private fun PastTimelineNodeRow(
                         }
                     }
 
-                    // First Met / Met Again / Completed Badge
+                    // First Met / Met Again / Completed / Birthday Badge
+                    val badgeTokens = UpcomingAlertBadgeTokens.forTheme(LocalIsDarkTheme.current)
+                    val isCompletedBirthday = isCompletedReminder && node.isBirthday
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = if (isSelected) {
-                            MaterialTheme.colorScheme.error.copy(alpha = 0.2f)
-                        } else if (isFirstMet) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerHigh
+                        color = when {
+                            isSelected -> MaterialTheme.colorScheme.error.copy(alpha = 0.2f)
+                            isCompletedBirthday -> badgeTokens.birthdayContainer
+                            isFirstMet -> MaterialTheme.colorScheme.primaryContainer
+                            else -> MaterialTheme.colorScheme.surfaceContainerHigh
                         }
                     ) {
                         Row(
@@ -1436,25 +1566,24 @@ private fun PastTimelineNodeRow(
                         ) {
                             if (isCompletedReminder) {
                                 Icon(
-                                    imageVector = Icons.Rounded.CheckCircle,
+                                    imageVector = if (isCompletedBirthday) HelloIcons.Gift else HelloIcons.CheckCircle,
                                     contentDescription = null,
-                                    tint = if (isSelected) {
-                                        MaterialTheme.colorScheme.onErrorContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    tint = when {
+                                        isSelected -> MaterialTheme.colorScheme.onErrorContainer
+                                        isCompletedBirthday -> badgeTokens.birthdayContent
+                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
                                     },
                                     modifier = Modifier.size(13.dp)
                                 )
                             }
                             Text(
-                                text = node.badge.label,
+                                text = if (isCompletedBirthday) "Birthday" else node.badge.label,
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = if (isSelected) {
-                                    MaterialTheme.colorScheme.onErrorContainer
-                                } else if (isFirstMet) {
-                                    MaterialTheme.colorScheme.onPrimaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                color = when {
+                                    isSelected -> MaterialTheme.colorScheme.onErrorContainer
+                                    isCompletedBirthday -> badgeTokens.birthdayContent
+                                    isFirstMet -> MaterialTheme.colorScheme.onPrimaryContainer
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
                                 }
                             )
                         }
@@ -1472,7 +1601,7 @@ private fun PastTimelineNodeRow(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.LocationOn,
+                                imageVector = HelloIcons.MapPin,
                                 contentDescription = null,
                                 tint = if (isSelected) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(12.dp)
@@ -1521,7 +1650,7 @@ private fun PastTimelineNodeRow(
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.Replay,
+                                        imageVector = HelloIcons.RotateCcw,
                                         contentDescription = "Reopen reminder",
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(13.dp)
@@ -1576,7 +1705,7 @@ private fun EmptyTimelineStateCard(
             Spacer(modifier = Modifier.height(14.dp))
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.onSurface
             )
             Spacer(modifier = Modifier.height(4.dp))

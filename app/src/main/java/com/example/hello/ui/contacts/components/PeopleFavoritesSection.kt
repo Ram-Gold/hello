@@ -42,7 +42,7 @@ fun PeopleFavoritesSection(
         Text(
             text = "FAVORITES",
             style = MaterialTheme.typography.labelSmall.copy(
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.Medium,
                 letterSpacing = 1.sp
             ),
             color = MaterialTheme.colorScheme.onSurfaceVariant,

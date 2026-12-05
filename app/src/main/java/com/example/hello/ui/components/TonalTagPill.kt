@@ -2,16 +2,21 @@ package com.example.hello.ui.components
 
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import com.example.hello.ui.theme.MotionTokens
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -45,15 +50,22 @@ import java.util.concurrent.ConcurrentHashMap
  * - Proportional 2:1 padding (12.dp horizontal, 6.dp vertical)
  * - Stadium pill (CircleShape) when unselected/static -> 8.dp squircle when selected
  * - Zero borders (background fill only)
+ * - Equal 8.dp horizontal & vertical spacing (`PillSpacing`) in wrapped multi-row FlowRows
+ *   (pair with `enforceMinTouchTarget = false` on interactive pills inside FlowRows so
+ *   vertical gaps match horizontal gaps without 10.dp top/bottom phantom padding).
  */
 object TagPillDefaults {
     val Height: Dp = 28.dp
+    val MinTouchTargetHeight: Dp = 48.dp
     val HorizontalPadding: Dp = 12.dp
     val VerticalPadding: Dp = 6.dp
     val PillSpacing: Dp = 8.dp
     val SelectedSquircleRadius: Dp = 8.dp
     val SelectedShape: Shape = RoundedCornerShape(SelectedSquircleRadius)
     val UnselectedShape: Shape = CircleShape
+
+    fun layoutHeight(enforceMinTouchTarget: Boolean): Dp =
+        if (enforceMinTouchTarget) MinTouchTargetHeight else Height
 
     fun cornerRadiusPx(
         heightPx: Float,
@@ -154,6 +166,9 @@ fun getContrastingColor(background: Color): Color =
  * Borderless Material 3 Expressive Tonal Tag Pill displaying clean-string tag name without '#' prefix.
  * Uses uniform 28.dp height, 12.dp x 6.dp proportional padding, and natural text-relative width.
  * Renders as a full stadium pill when unselected/static and morphs to an 8.dp squircle when selected.
+ *
+ * Pass [enforceMinTouchTarget] = `false` when placing interactive pills inside a multi-row
+ * `FlowRow` so vertical row spacing matches horizontal spacing (`TagPillDefaults.PillSpacing`).
  */
 @Composable
 fun TonalTagPill(
@@ -162,7 +177,8 @@ fun TonalTagPill(
     isSelected: Boolean = false,
     onClick: (() -> Unit)? = null,
     maxNameLength: Int? = null,
-    shape: Shape = if (isSelected) TagPillDefaults.SelectedShape else TagPillDefaults.UnselectedShape
+    shape: Shape = if (isSelected) TagPillDefaults.SelectedShape else TagPillDefaults.UnselectedShape,
+    enforceMinTouchTarget: Boolean = true
 ) {
     val cleanName = tag.name.trim().removePrefix("#")
     val displayName = if (maxNameLength != null && cleanName.length > maxNameLength) {
@@ -187,7 +203,8 @@ fun TonalTagPill(
             unselectedContentColor = unselectedContentColor,
             selectedContentColor = selectedContentColor,
             onClick = onClick,
-            modifier = modifier
+            modifier = modifier,
+            enforceMinTouchTarget = enforceMinTouchTarget
         )
         return
     }
@@ -211,7 +228,7 @@ fun TonalTagPill(
             Text(
                 text = displayName,
                 style = MaterialTheme.typography.labelSmall,
-                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Medium,
                 color = contentColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -234,76 +251,102 @@ fun TonalFilterPill(
     selectedContentColor: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    leadingIcon: (@Composable (Color) -> Unit)? = null
+    leadingIcon: (@Composable (Color) -> Unit)? = null,
+    enforceMinTouchTarget: Boolean = true
 ) {
+    val isReducedMotion = LocalReducedMotion.current
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
 
     val selectionProgress by animateFloatAsState(
         targetValue = if (isSelected) 1f else 0f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
+        animationSpec = if (isReducedMotion) {
+            snap()
+        } else {
+            spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMedium
+            )
+        },
         label = "pillSelectionMorph"
     )
 
     val pressScale by animateFloatAsState(
-        targetValue = if (isPressed) 0.94f else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
+        targetValue = if (isPressed && !isReducedMotion) 0.96f else 1f,
+        animationSpec = if (isReducedMotion) {
+            snap()
+        } else {
+            tween(durationMillis = 120, easing = MotionTokens.StrongEaseOut)
+        },
         label = "pillPressScale"
     )
 
     val contentColor = lerp(unselectedContentColor, selectedContentColor, selectionProgress)
+    // Constant padding across selection states prevents layout jumps during draw-phase pill-to-squircle morph
+    val contentPadding = if (leadingIcon != null) {
+        OpticalGeometry.iconLabelPillPadding(
+            verticalPadding = TagPillDefaults.VerticalPadding,
+            horizontalPadding = TagPillDefaults.HorizontalPadding,
+            pillHeight = TagPillDefaults.Height,
+            iconSize = 14.dp,
+            cornerRadius = TagPillDefaults.Height / 2,
+            contentHeight = 16.dp
+        )
+    } else {
+        androidx.compose.foundation.layout.PaddingValues(
+            horizontal = TagPillDefaults.HorizontalPadding,
+            vertical = TagPillDefaults.VerticalPadding
+        )
+    }
 
-    Row(
+    Box(
+        contentAlignment = Alignment.Center,
         modifier = modifier
-            .height(TagPillDefaults.Height)
+            .heightIn(min = TagPillDefaults.layoutHeight(enforceMinTouchTarget))
             .semantics {
                 role = Role.Checkbox
                 selected = isSelected
-            }
-            .graphicsLayer {
-                scaleX = pressScale
-                scaleY = pressScale
-            }
-            .drawBehind {
-                val cornerRadius = TagPillDefaults.cornerRadiusPx(
-                    heightPx = size.height,
-                    squircleRadiusPx = TagPillDefaults.SelectedSquircleRadius.toPx(),
-                    selectionProgress = selectionProgress
-                )
-                val bgColor = lerp(unselectedContainerColor, selectedContainerColor, selectionProgress)
-                drawRoundRect(
-                    color = bgColor,
-                    cornerRadius = CornerRadius(cornerRadius, cornerRadius)
-                )
             }
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
                 onClick = onClick
             )
-            .padding(
-                horizontal = TagPillDefaults.HorizontalPadding,
-                vertical = TagPillDefaults.VerticalPadding
-            ),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        if (leadingIcon != null) {
-            leadingIcon(contentColor)
+        Row(
+            modifier = Modifier
+                .height(TagPillDefaults.Height)
+                .graphicsLayer {
+                    scaleX = pressScale
+                    scaleY = pressScale
+                }
+                .drawBehind {
+                    val cornerRadius = TagPillDefaults.cornerRadiusPx(
+                        heightPx = size.height,
+                        squircleRadiusPx = TagPillDefaults.SelectedSquircleRadius.toPx(),
+                        selectionProgress = selectionProgress
+                    )
+                    val bgColor = lerp(unselectedContainerColor, selectedContainerColor, selectionProgress)
+                    drawRoundRect(
+                        color = bgColor,
+                        cornerRadius = CornerRadius(cornerRadius, cornerRadius)
+                    )
+                }
+                .padding(contentPadding),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            if (leadingIcon != null) {
+                leadingIcon(contentColor)
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
+                color = contentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-            color = contentColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
     }
 }

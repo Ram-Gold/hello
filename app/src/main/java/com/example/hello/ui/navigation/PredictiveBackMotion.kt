@@ -252,7 +252,8 @@ fun ScrubbablePredictiveBackHandler(
     onProgressChanged: (Float) -> Unit,
     finishOnCommit: Boolean = false,
     resetOnCommit: Boolean = !finishOnCommit,
-    baseFinishDurationMs: Int = 220,
+    baseFinishDurationMs: Int = MotionTokens.DETAIL_SLIDE_DURATION_MS,
+    onCommitFinishStarted: (() -> Unit)? = null,
     onCommit: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -273,6 +274,7 @@ fun ScrubbablePredictiveBackHandler(
                 onProgressChanged(normalized)
             }
 
+            onCommitFinishStarted?.invoke()
             if (finishOnCommit && !isReducedMotion && animatable.value < 0.999f) {
                 val durationMs = resolvePredictiveFinishDurationMs(
                     progress = animatable.value,

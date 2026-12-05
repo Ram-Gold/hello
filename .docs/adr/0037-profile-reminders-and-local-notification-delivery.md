@@ -1,7 +1,7 @@
 # 0037. Profile Reminders and Reliable Local Notification Delivery
 
 Date: 2026-11-22
-Status: Accepted
+Status: Partially superseded by ADR-0043 (extended with annual recurring Birthday Reminders)
 
 ## Context
 

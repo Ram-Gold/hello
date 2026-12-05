@@ -469,7 +469,11 @@ class QuickActionViewModel(
                 _uiState.update { state ->
                     state.copy(
                         isOpen = false,
-                        userMessage = "Saved ${added.name} & logged encounter!"
+                        userMessage = "Saved ${added.name} & added memory!",
+                        lastUndoRecord = QuickCaptureUndoRecord.AddedContact(
+                            contactId = added.id,
+                            contactName = added.name
+                        )
                     )
                 }
             }
@@ -690,7 +694,8 @@ class QuickActionViewModel(
                 val primary = participants.firstOrNull() ?: return
                 val resolvedFlowBCustomPlace = current.encounterCustomPlaceName.takeIf { it.isNotBlank() }
                     ?: current.capturedLocationLabel.takeIf { current.encounterPlaceId == null }
-                repository.logEncounterForContact(
+                val participantLabel = formatParticipantNames(participants.map { it.name })
+                val loggedEncounter = repository.logEncounterForContact(
                     contactId = primary.id,
                     date = current.encounterDate,
                     placeId = current.encounterPlaceId,
@@ -701,12 +706,12 @@ class QuickActionViewModel(
                     longitude = current.capturedLongitude,
                     time = current.encounterTime
                 )
-                current.selectedFollowUpDays?.let { days ->
+                val createdFollowUp = current.selectedFollowUpDays?.let { days ->
                     repository.addFollowUp(
                         contactId = primary.id,
                         dueDate = LocalDate.now().plusDays(days.toLong()),
                         note = current.encounterNoteFlowB.ifBlank {
-                            "Follow up with ${formatParticipantNames(participants.map { it.name })}"
+                            "Follow up with $participantLabel"
                         },
                         participantIds = participants.map { it.id }
                     )
@@ -715,7 +720,13 @@ class QuickActionViewModel(
                 _uiState.update { state ->
                     state.copy(
                         isOpen = false,
-                        userMessage = "Logged encounter with ${formatParticipantNames(participants.map { it.name })}!"
+                        userMessage = "Saved memory with $participantLabel!",
+                        lastUndoRecord = QuickCaptureUndoRecord.LoggedEncounter(
+                            encounterId = loggedEncounter.id,
+                            participantLabel = participantLabel,
+                            followUpId = createdFollowUp?.id,
+                            participantContactIds = participants.map { it.id }
+                        )
                     )
                 }
             }
@@ -819,6 +830,17 @@ class QuickActionViewModel(
                 }
             }
 
+            is QuickActionUiEvent.OnDismissTopOverlay -> {
+                _uiState.update { state ->
+                    when {
+                        state.isCustomizeQuickAddOpen -> state.copy(isCustomizeQuickAddOpen = false)
+                        state.isPlusPopoverOpen -> state.copy(isPlusPopoverOpen = false)
+                        state.activeDetailTray != null -> state.copy(activeDetailTray = null)
+                        else -> state
+                    }
+                }
+            }
+
             is QuickActionUiEvent.OnSwitchComposerMode -> {
                 _uiState.update { state ->
                     val nextMode = if (state.currentMode == QuickActionMode.FLOW_A_ADD_CONTACT) {
@@ -853,7 +875,7 @@ class QuickActionViewModel(
                             showLocationExplainer = false,
                             isLocationGranted = false,
                             isLocatingGps = false,
-                            userMessage = "Location permission denied — pick or type a place"
+                            userMessage = "Location permission denied. Pick or type a place"
                         )
                     }
                     return
@@ -866,7 +888,7 @@ class QuickActionViewModel(
                             showLocationExplainer = false,
                             isLocationGranted = true,
                             isLocatingGps = false,
-                            userMessage = "GPS unavailable — pick or type a place"
+                            userMessage = "GPS unavailable. Pick or type a place"
                         )
                     }
                     return
@@ -928,7 +950,7 @@ class QuickActionViewModel(
                                 _uiState.update { st ->
                                     st.copy(
                                         isLocatingGps = false,
-                                        userMessage = "GPS unavailable — pick or type a place"
+                                        userMessage = "GPS unavailable. Pick or type a place"
                                     )
                                 }
                             }
@@ -940,6 +962,28 @@ class QuickActionViewModel(
 
             is QuickActionUiEvent.OnDismissUserMessage -> {
                 _uiState.update { it.copy(userMessage = null) }
+            }
+        }
+    }
+
+    /**
+     * Reverts the most recent Quick Capture save (Add Contact or Met Again), returning a concise
+     * follow-up confirmation message, or null if no undoable save is pending. Strictly one-shot.
+     */
+    fun undoLastCapture(): String? {
+        val record = _uiState.value.lastUndoRecord ?: return null
+        _uiState.update { it.copy(lastUndoRecord = null) }
+        return when (record) {
+            is QuickCaptureUndoRecord.AddedContact -> {
+                repository.deleteContact(record.contactId)
+                refreshSuggestionsFromRepository()
+                "Removed ${record.contactName}"
+            }
+            is QuickCaptureUndoRecord.LoggedEncounter -> {
+                repository.deleteEncounters(setOf(record.encounterId))
+                record.followUpId?.let { repository.deleteFollowUp(it) }
+                refreshSuggestionsFromRepository()
+                "Removed memory with ${record.participantLabel}"
             }
         }
     }
@@ -1006,7 +1050,8 @@ class QuickActionViewModel(
             activeDetailTray = null,
             isNoteExpanded = false,
             isPlusPopoverOpen = false,
-            isCustomizeQuickAddOpen = false
+            isCustomizeQuickAddOpen = false,
+            lastUndoRecord = null
         )
     }
 

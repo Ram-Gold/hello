@@ -53,7 +53,7 @@ fun SettingsAppearanceScreen(
         },
         topBar = {
             PixelStyleTopBar(
-                title = "Appearance & Feel",
+                title = "Appearance",
                 onNavigateBack = onNavigateBack,
                 modifier = Modifier.padding(
                     top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -74,7 +74,7 @@ fun SettingsAppearanceScreen(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             item {
-                SettingsSubsection(title = "Theme Mode") {
+                SettingsSubsection(title = "Theme") {
                     val entries = ThemeMode.entries
                     entries.forEachIndexed { index, mode ->
                         SelectableSettingItem(
@@ -93,17 +93,17 @@ fun SettingsAppearanceScreen(
             }
 
             item {
-                SettingsSubsection(title = "Motion & Tactile Feel") {
+                SettingsSubsection(title = "Motion & Haptics") {
                     SwitchSettingItem(
                         title = "Reduce Animations",
-                        subtitle = "Turn off transitions and spring animations for instant 0ms cuts and reduced motion",
+                        subtitle = "Turn off transitions and spring motion for simpler movement",
                         checked = uiState.reduceAnimations,
                         onCheckedChange = { onEvent(SettingsUiEvent.OnToggleReduceAnimations(it)) },
                         shape = shapeFor(0, 2)
                     )
                     SwitchSettingItem(
-                        title = "Tactile Feedback",
-                        subtitle = "Subtle haptic clicks for tabs, saves, and destructive actions",
+                        title = "Haptic Feedback",
+                        subtitle = "Subtle vibrations for tabs, saves, and actions",
                         checked = uiState.hapticsEnabled,
                         onCheckedChange = { onEvent(SettingsUiEvent.OnToggleHaptics(it)) },
                         shape = shapeFor(1, 2)

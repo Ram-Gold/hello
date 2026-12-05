@@ -15,6 +15,7 @@ data class Contact(
     val role: String? = null,
     val company: String? = null,
     val birthday: LocalDate? = null,
+    val birthdayReminderEnabled: Boolean = true,
     val phone: String? = null,
     val email: String? = null,
     val tagIds: List<String> = emptyList(),

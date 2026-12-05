@@ -11,8 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -82,10 +80,10 @@ fun ContactCard(
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp)
+                .padding(horizontal = 14.dp, vertical = 14.dp)
         ) {
             // 1. 56dp Circular Avatar with Selection Badge
             SelectableAvatarBadge(
@@ -102,17 +100,17 @@ fun ContactCard(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                // Tier 1: Bold Name + Subtle Chevron (stable start alignment)
+                // Tier 1: Contact Name + quiet Recency label (GLOSSARY.md) + subtle chevron
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
                         text = contact.name,
                         style = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 16.sp
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 15.5.sp
                         ),
                         color = contentColor,
                         maxLines = 1,
@@ -120,15 +118,27 @@ fun ContactCard(
                         modifier = Modifier.weight(1f)
                     )
 
+                    val recencyLabel = contact.lastEncounterText?.trim().orEmpty()
+                    if (recencyLabel.isNotEmpty()) {
+                        Text(
+                            text = recencyLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                            color = secondaryContentColor.copy(alpha = 0.78f),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
                     Icon(
-                        imageVector = Icons.Rounded.ChevronRight,
+                        imageVector = HelloIcons.ChevronRight,
                         contentDescription = null,
                         tint = if (isSelected) {
                             secondaryContentColor.copy(alpha = 0.5f)
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
                         },
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(16.dp)
                     )
                 }
 

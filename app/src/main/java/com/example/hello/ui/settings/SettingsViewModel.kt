@@ -112,11 +112,11 @@ class SettingsViewModel(
                             sawRunning && !active && latest?.state == WorkInfo.State.SUCCEEDED -> {
                                 sawRunning = false
                                 val exportedContacts = latest.outputData.getInt(ExportDataWorker.KEY_CONTACT_COUNT, 0)
-                                "Export Bundle ready ($exportedContacts contacts)"
+                                "Export ready ($exportedContacts contacts)"
                             }
                             sawRunning && !active && latest?.state == WorkInfo.State.FAILED -> {
                                 sawRunning = false
-                                latest.outputData.getString(ExportDataWorker.KEY_ERROR) ?: "Export Bundle failed"
+                                latest.outputData.getString(ExportDataWorker.KEY_ERROR) ?: "Export failed"
                             }
                             else -> state.userMessage
                         }
@@ -258,11 +258,11 @@ class SettingsViewModel(
                         .build()
                     workManager.enqueue(request)
                     _uiState.update {
-                        it.copy(userMessage = "Assembling Export Bundle via WorkManager...")
+                        it.copy(userMessage = "Preparing export...")
                     }
                 } else {
                     _uiState.update {
-                        it.copy(userMessage = "Export Bundle scheduled")
+                        it.copy(userMessage = "Export started")
                     }
                 }
             }
@@ -273,7 +273,7 @@ class SettingsViewModel(
                     val payload = BackupSnapshotCodec.encode(snapshot)
                     _uiState.update {
                         it.copy(
-                            userMessage = "Prepared Backup Snapshot (${snapshot.contacts.size} records)",
+                            userMessage = "Prepared backup (${snapshot.contacts.size} contacts)",
                             exportSharePayload = payload
                         )
                     }
@@ -290,11 +290,11 @@ class SettingsViewModel(
                         snapshot.contacts.size
                     }.onSuccess { count ->
                         _uiState.update {
-                            it.copy(userMessage = "Backup Snapshot saved ($count contacts)")
+                            it.copy(userMessage = "Backup saved ($count contacts)")
                         }
                     }.onFailure { err ->
                         _uiState.update {
-                            it.copy(userMessage = err.message ?: "Failed to save Backup Snapshot")
+                            it.copy(userMessage = err.message ?: "Failed to save backup")
                         }
                     }
                 }
@@ -310,7 +310,7 @@ class SettingsViewModel(
                         _uiState.update { it.copy(pendingRestoreSnapshot = snapshot) }
                     }.onFailure { err ->
                         _uiState.update {
-                            it.copy(userMessage = err.message ?: "Could not read Backup Snapshot")
+                            it.copy(userMessage = err.message ?: "Could not read backup file")
                         }
                     }
                 }
@@ -322,7 +322,7 @@ class SettingsViewModel(
                     _uiState.update { it.copy(pendingRestoreSnapshot = snapshot) }
                 }.onFailure { err ->
                     _uiState.update {
-                        it.copy(userMessage = err.message ?: "Invalid Backup Snapshot file")
+                        it.copy(userMessage = err.message ?: "Invalid backup file")
                     }
                 }
             }
@@ -343,14 +343,14 @@ class SettingsViewModel(
                         _uiState.update {
                             it.copy(
                                 isRestoring = false,
-                                userMessage = "$verb ${snapshot.contacts.size} contacts from Backup Snapshot"
+                                userMessage = "$verb ${snapshot.contacts.size} contacts from backup"
                             )
                         }
                     }.onFailure { err ->
                         _uiState.update {
                             it.copy(
                                 isRestoring = false,
-                                userMessage = err.message ?: "Failed to restore Backup Snapshot"
+                                userMessage = err.message ?: "Failed to restore backup"
                             )
                         }
                     }
@@ -489,9 +489,9 @@ class SettingsViewModel(
                         it.copy(
                             checkInDigestFrequency = event.frequency,
                             userMessage = when (event.frequency) {
-                                CheckInDigestFrequency.OFF -> "Check-in digest turned off"
-                                CheckInDigestFrequency.WEEKLY -> "Weekly check-in digest enabled"
-                                CheckInDigestFrequency.BIWEEKLY -> "Biweekly check-in digest enabled"
+                                CheckInDigestFrequency.OFF -> "Check-in summary turned off"
+                                CheckInDigestFrequency.WEEKLY -> "Weekly check-in summary turned on"
+                                CheckInDigestFrequency.BIWEEKLY -> "Biweekly check-in summary turned on"
                             }
                         )
                     }
@@ -514,7 +514,7 @@ class SettingsViewModel(
                     _uiState.update {
                         it.copy(
                             checkInDigestWeekday = event.weekday,
-                            userMessage = "Check-in digest day set"
+                            userMessage = "Summary day updated"
                         )
                     }
                 }
@@ -527,7 +527,7 @@ class SettingsViewModel(
                     _uiState.update {
                         it.copy(
                             serendipityPromptsEnabled = event.enabled,
-                            userMessage = if (event.enabled) "Serendipity prompts enabled" else "Serendipity prompts hidden"
+                            userMessage = if (event.enabled) "Say Hi suggestions turned on" else "Say Hi suggestions hidden"
                         )
                     }
                 }
@@ -539,7 +539,7 @@ class SettingsViewModel(
                     _uiState.update {
                         it.copy(
                             hapticsEnabled = event.enabled,
-                            userMessage = if (event.enabled) "Tactile feedback enabled" else "Tactile feedback muted"
+                            userMessage = if (event.enabled) "Haptic feedback turned on" else "Haptic feedback muted"
                         )
                     }
                 }
@@ -639,8 +639,8 @@ class SettingsViewModel(
                 viewModelScope.launch {
                     val defaultPreset = FlowPreset.createDefaultPresets().first()
                     val newPreset = captureFlowRepository.createCustomPreset(
-                        name = event.name.trim().ifEmpty { "Custom Flow" },
-                        description = event.description.trim().ifEmpty { "Custom Capture Flow" },
+                        name = event.name.trim().ifEmpty { "Custom Preset" },
+                        description = event.description.trim().ifEmpty { "Custom Quick Add preset" },
                         components = defaultPreset.components.map { it.copy(id = UUID.randomUUID().toString()) }
                     )
                     preferencesRepository.setActiveFlowPresetId(newPreset.id)
@@ -649,7 +649,7 @@ class SettingsViewModel(
                             isCreatePresetDialogOpen = false,
                             activeFlowPresetId = newPreset.id,
                             selectedEditingPresetId = newPreset.id,
-                            userMessage = "Created '${newPreset.name}' flow preset"
+                            userMessage = "Created '${newPreset.name}' preset"
                         )
                     }
                 }

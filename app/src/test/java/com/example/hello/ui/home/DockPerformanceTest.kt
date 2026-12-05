@@ -97,9 +97,10 @@ class DockPerformanceTest {
             DockMotionConfig.DOCK_FAB_SIZE_DP
         )
         assertEquals(
-            "Quick-Add FAB must use modern 20dp squircle corner radius",
-            20,
-            DockMotionConfig.DOCK_FAB_CORNER_RADIUS_DP
+            "Quick-Add FAB must use Material 3 standard 16dp rounded-square corner radius at rest (ADR-0045)",
+            16f,
+            DockMotionConfig.DOCK_FAB_CORNER_RADIUS_DP,
+            0.001f
         )
         assertEquals(
             "Speed dial action pills must match navbar height at 60dp",
@@ -548,7 +549,7 @@ class DockPerformanceTest {
         val inactiveWidth = dims.inactiveSlotWidthDp
 
         // Home selected
-        assertEquals(112, activeWidth)
+        assertEquals(124, activeWidth)
         assertEquals(52, inactiveWidth)
         assertTrue("Active pill touch target exceeds 48dp accessibility standard", activeWidth >= 48)
         assertTrue("Inactive slot touch target exceeds 48dp accessibility standard", inactiveWidth >= 48)
@@ -598,10 +599,10 @@ class DockPerformanceTest {
     @Test
     fun profileMorph_totalFootprintMatchesRootDockAndFabAcrossTerminologies() {
         val cases = listOf(
-            "People" to 300,      // 226 + 14 + 60
-            "Friends" to 300,     // 226 + 14 + 60
-            "Contacts" to 304,    // 230 + 14 + 60
-            "Connections" to 320  // 246 + 14 + 60
+            "People" to 310,      // 236 + 14 + 60 (max optical pill 124dp + 2*52dp + 8dp)
+            "Friends" to 310,     // 236 + 14 + 60
+            "Contacts" to 310,    // 236 + 14 + 60
+            "Connections" to 336  // 262 + 14 + 60 (max optical pill 150dp + 2*52dp + 8dp)
         )
         for ((label, expectedTotal) in cases) {
             val dims = DockMotionConfig.resolveThreeTabDockDimensions(label)
@@ -611,7 +612,7 @@ class DockPerformanceTest {
                 DockMotionConfig.calculateTotalDockFootprintWidthDp(dims.dockWidthDp)
             )
         }
-        assertEquals("Catching up?", DockMotionConfig.PROFILE_ENCOUNTER_PILL_LABEL)
+        assertEquals("Add Memory", DockMotionConfig.PROFILE_ENCOUNTER_PILL_LABEL)
     }
 
     @Test
@@ -620,7 +621,7 @@ class DockPerformanceTest {
         val dockWidth = dims.dockWidthDp.toFloat() // 226f
         val totalWidth = DockMotionConfig.calculateTotalDockFootprintWidthDp(dims.dockWidthDp).toFloat() // 300f
 
-        // 0.0: Root dock resting state (exact 60dp squircle FAB on right, crisp unblurred 3-tab capsule on left)
+        // 0.0: Root dock resting state (exact 60dp M3 rounded-square FAB on right, crisp unblurred 3-tab capsule on left)
         val start = DockMotionConfig.calculateProfileMorphState(progress = 0f, dockWidthDp = dockWidth)
         assertEquals(1f, start.navPillAlpha, 0.001f)
         assertEquals(1f, start.navShadowAlpha, 0.001f)
@@ -629,7 +630,7 @@ class DockPerformanceTest {
         assertEquals(totalWidth - 60f, start.pillLeftDp, 0.001f)
         assertEquals(60f, start.pillWidthDp, 0.001f)
         assertEquals(60f, start.pillHeightDp, 0.001f)
-        assertEquals(20f, start.pillCornerRadiusDp, 0.001f)
+        assertEquals(16f, start.pillCornerRadiusDp, 0.001f)
         assertEquals(totalWidth - 30f, start.pillCenterXDp, 0.001f)
         assertEquals(28f, start.plusIconSizeDp, 0.001f)
         assertEquals(0f, start.labelRevealWeight, 0.001f)
@@ -670,7 +671,10 @@ class DockPerformanceTest {
         val postNavExit = DockMotionConfig.calculateProfileMorphState(progress = 0.54f, dockWidthDp = dockWidth)
         assertEquals(DockMotionConfig.PROFILE_LEFT_MORPH_CONTENT_BLUR_DP, postNavExit.navPillBlurDp, 0.001f)
         assertEquals("3-tab interior must be dissolved by 0.54", 0f, postNavExit.navPillAlpha, 0.001f)
-        assertEquals(30f, postNavExit.pillCornerRadiusDp, 0.001f)
+        assertTrue(
+            "Corner radius must still be morphing alongside width at 0.54 (got ${postNavExit.pillCornerRadiusDp}dp)",
+            postNavExit.pillCornerRadiusDp > DockMotionConfig.DOCK_FAB_CORNER_RADIUS_DP && postNavExit.pillCornerRadiusDp < 30f
+        )
 
         // Phase 3 (0.76): "+ Catching up?" glides in from right to left inside solid expanding pill with StrongEaseOut
         val revealMid = DockMotionConfig.calculateProfileMorphState(progress = 0.76f, dockWidthDp = dockWidth)
@@ -724,10 +728,14 @@ class DockPerformanceTest {
         val dockWidth = dims.dockWidthDp.toFloat()
         val totalWidth = DockMotionConfig.calculateTotalDockFootprintWidthDp(dims.dockWidthDp).toFloat()
 
-        // Reverse at 0.90 (r = 0.10 into exit): label exits immediately with StrongEaseOut
+        // Reverse at 0.90 (r = 0.10 into exit): label exits immediately with StrongEaseOut and capsule sweep starts immediately
         val revEarly = DockMotionConfig.calculateProfileMorphState(progress = 0.90f, dockWidthDp = dockWidth, isReversing = true)
         assertTrue("Label alpha must drop responsively on exit", revEarly.labelAlpha < 0.45f)
         assertTrue("Label must slide outward right", revEarly.labelSlideOffsetDp > 10f)
+        val fabWidth = DockMotionConfig.DOCK_FAB_SIZE_DP.toFloat()
+        val profilePillWidth = totalWidth - (DockMotionConfig.PROFILE_REMINDER_PILL_WIDTH_DP + DockMotionConfig.DOCK_FAB_GAP_DP)
+        val earlyTravelFraction = (profilePillWidth - revEarly.pillWidthDp) / (profilePillWidth - fabWidth)
+        assertTrue("Reverse sweep must start immediately without a 0.12f dead-zone", earlyTravelFraction > 0.15f)
 
         val revAtOne = DockMotionConfig.calculateProfileMorphState(progress = 1f, dockWidthDp = dockWidth, isReversing = true)
         val expectedPillLeft = DockMotionConfig.PROFILE_REMINDER_PILL_WIDTH_DP + DockMotionConfig.DOCK_FAB_GAP_DP
@@ -849,6 +857,55 @@ class DockPerformanceTest {
     }
 
     @Test
+    fun profileMorph_cornerRadiusChangesInLockstepWithWidthForwardAndReverse() {
+        val dims = DockMotionConfig.resolveThreeTabDockDimensions("People")
+        val dockWidth = dims.dockWidthDp.toFloat()
+        val totalWidth = DockMotionConfig.calculateTotalDockFootprintWidthDp(dims.dockWidthDp).toFloat()
+        val startWidth = DockMotionConfig.DOCK_FAB_SIZE_DP.toFloat()
+        val targetWidth = totalWidth - (DockMotionConfig.PROFILE_REMINDER_PILL_WIDTH_DP + DockMotionConfig.DOCK_FAB_GAP_DP)
+        val startRadius = DockMotionConfig.DOCK_FAB_CORNER_RADIUS_DP
+        val targetRadius = DockMotionConfig.DOCK_HEIGHT_DP / 2f
+
+        for (step in 0..100) {
+            val progress = step / 100f
+            for (isReversing in listOf(false, true)) {
+                val state = DockMotionConfig.calculateProfileMorphState(
+                    progress = progress,
+                    dockWidthDp = dockWidth,
+                    isReversing = isReversing
+                )
+                val widthT = (state.pillWidthDp - startWidth) / (targetWidth - startWidth)
+                val radiusT = (state.pillCornerRadiusDp - startRadius) / (targetRadius - startRadius)
+                assertEquals(
+                    "Corner radius progress must match width progress 1:1 (step=$step, reversing=$isReversing)",
+                    widthT,
+                    radiusT,
+                    0.001f
+                )
+
+                val renderedFraction = DockMotionConfig.calculateFabCornerFraction(
+                    speedDialProgress = 0f,
+                    profileMorphCornerRadiusDp = state.pillCornerRadiusDp,
+                    pillHeightDp = state.pillHeightDp
+                )
+                assertEquals(
+                    "Rendered FAB corner fraction must forward coupled morph radius (step=$step, reversing=$isReversing)",
+                    state.pillCornerRadiusDp / state.pillHeightDp,
+                    renderedFraction,
+                    0.001f
+                )
+            }
+        }
+
+        // Mid-reverse (progress = 0.55f): corner radius must already be un-rounding alongside width, never stuck at 30dp
+        val revMid = DockMotionConfig.calculateProfileMorphState(progress = 0.55f, dockWidthDp = dockWidth, isReversing = true)
+        assertTrue(
+            "Corner radius must already be un-rounding mid-reverse (got ${revMid.pillCornerRadiusDp}dp while width=${revMid.pillWidthDp}dp)",
+            revMid.pillCornerRadiusDp < 28f
+        )
+    }
+
+    @Test
     fun dockSurfaceColor_matchesElevatedNavbarColorAcrossLightAndDarkSchemes() {
         val darkScheme = darkColorScheme(
             primary = Color(0xFFFFFFFF),
@@ -879,6 +936,35 @@ class DockPerformanceTest {
             lightScheme.surfaceColorAtElevation(3.dp),
             resolvedLight
         )
+    }
+
+    @Test
+    fun fabCornerFraction_morphsFromM3RoundedSquareToCircleOnSpeedDialAndScalesProportionallyOnResize() {
+        val restFraction = DockMotionConfig.calculateFabCornerFraction(speedDialProgress = 0f)
+        assertEquals(16f / 60f, restFraction, 0.0001f)
+        assertEquals(16f, DockMotionConfig.calculateFabCornerRadiusPx(60f, 60f, restFraction), 0.01f)
+        assertEquals(12f, DockMotionConfig.calculateFabCornerRadiusPx(45f, 45f, restFraction), 0.01f)
+        assertEquals(32f, DockMotionConfig.calculateFabCornerRadiusPx(120f, 120f, restFraction), 0.01f)
+
+        val midFraction = DockMotionConfig.calculateFabCornerFraction(speedDialProgress = 0.5f)
+        val expectedMid = (16f / 60f + 0.5f) / 2f
+        assertEquals(expectedMid, midFraction, 0.0001f)
+
+        val openCircleFraction = DockMotionConfig.calculateFabCornerFraction(speedDialProgress = 1f)
+        assertEquals(0.5f, openCircleFraction, 0.0001f)
+        assertEquals(30f, DockMotionConfig.calculateFabCornerRadiusPx(60f, 60f, openCircleFraction), 0.01f)
+        assertEquals(24f, DockMotionConfig.calculateFabCornerRadiusPx(48f, 48f, openCircleFraction), 0.01f)
+        assertEquals(60f, DockMotionConfig.calculateFabCornerRadiusPx(120f, 120f, openCircleFraction), 0.01f)
+
+        // Profile Encounter Pill morph produces full capsule endcaps proportional to live height
+        val profileEndFraction = DockMotionConfig.calculateFabCornerFraction(
+            speedDialProgress = 0f,
+            profileMorphCornerRadiusDp = 30f,
+            pillHeightDp = 60f
+        )
+        assertEquals(0.5f, profileEndFraction, 0.0001f)
+        assertEquals(30f, DockMotionConfig.calculateFabCornerRadiusPx(172f, 60f, profileEndFraction), 0.01f)
+        assertEquals(24f, DockMotionConfig.calculateFabCornerRadiusPx(172f, 48f, profileEndFraction), 0.01f)
     }
 
     @Test

@@ -33,6 +33,7 @@ object FollowUpNotificationHelper {
 
     const val ACTION_VIEW_CONTACT = "com.example.hello.action.VIEW_CONTACT"
     const val EXTRA_CONTACT_ID = "com.example.hello.extra.CONTACT_ID"
+    const val EXTRA_CLEAR_BACK_STACK_TO_HOME = "com.example.hello.extra.CLEAR_BACK_STACK_TO_HOME"
 
     fun ensureNotificationChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

@@ -32,10 +32,14 @@ class DesignThemeTest {
         assertEquals(PaletteBackground, MonochromeLightColorScheme.surface)
         assertEquals(PaletteForeground, MonochromeLightColorScheme.onSurface)
         assertEquals(PaletteForegroundMuted, MonochromeLightColorScheme.onSurfaceVariant)
-        assertEquals(PaletteBorder, MonochromeLightColorScheme.outline)
         assertEquals(PaletteBorder, MonochromeLightColorScheme.outlineVariant)
+        assertNotEquals("outline must remain more legible than soft outlineVariant", MonochromeLightColorScheme.outlineVariant, MonochromeLightColorScheme.outline)
+        assertNotEquals("surfaceVariant must not collapse into white background", MonochromeLightColorScheme.background, MonochromeLightColorScheme.surfaceVariant)
+        assertNotEquals("secondaryContainer must not collapse into surfaceContainer", MonochromeLightColorScheme.surfaceContainer, MonochromeLightColorScheme.secondaryContainer)
         assertEquals(PaletteBackground, MonochromeLightColorScheme.background)
         assertEquals(PaletteForeground, MonochromeLightColorScheme.onBackground)
+        assertEquals(PalettePrimary, MonochromeLightColorScheme.inverseSurface)
+        assertEquals(Color.White, MonochromeLightColorScheme.inverseOnSurface)
     }
 
     @Test
@@ -43,16 +47,18 @@ class DesignThemeTest {
         assertEquals(DarkPaletteBackground, MonochromeDarkColorScheme.background)
         assertEquals(DarkPaletteSurface, MonochromeDarkColorScheme.surface)
         assertEquals(DarkPaletteForeground, MonochromeDarkColorScheme.onSurface)
-        assertEquals(DarkPaletteBorder, MonochromeDarkColorScheme.outline)
+        assertEquals(DarkPaletteBorder, MonochromeDarkColorScheme.outlineVariant)
+        assertNotEquals("dark outline must remain distinct from outlineVariant", MonochromeDarkColorScheme.outlineVariant, MonochromeDarkColorScheme.outline)
         assertEquals(DarkPalettePrimary, MonochromeDarkColorScheme.primary)
+        assertEquals(Color.White, MonochromeDarkColorScheme.inverseSurface)
+        assertEquals(DarkPaletteBackground, MonochromeDarkColorScheme.inverseOnSurface)
     }
 
     @Test
-    fun designShapes_followsRoundedMdToken() {
-        // Standard rounded-md in .agents/design.md translates to 8.dp radius
-        assertEquals(RoundedCornerShape(8.dp), DesignShapes.medium)
-        assertEquals(RoundedCornerShape(6.dp), DesignShapes.small)
-        assertEquals(RoundedCornerShape(12.dp), DesignShapes.large)
+    fun designShapes_matchesM3ExpressiveDesignSpec() {
+        assertEquals(RoundedCornerShape(8.dp), DesignShapes.small)
+        assertEquals(RoundedCornerShape(16.dp), DesignShapes.medium)
+        assertEquals(RoundedCornerShape(24.dp), DesignShapes.large)
     }
 
     @Test

@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Base vector for Android 12+ native AnimatedVectorDrawable launch splash (ADR-0041).
+    Badge (band + outline) is visible at 0 ms; the named "squiggle" path starts hidden
+    (trimPathEnd=0, strokeAlpha=0) and is written across by @animator/hello_splash_squiggle_write.
+    Centered inside the 288dp splash viewport (scale=0.62, translate=64.64 -> 124dp visual width).
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="288dp"
+    android:height="288dp"
+    android:viewportWidth="288"
+    android:viewportHeight="288">
+    <group
+        android:translateX="64.64"
+        android:translateY="64.64"
+        android:scaleX="0.62"
+        android:scaleY="0.62">
+        <path
+            android:name="band"
+            android:fillColor="@color/hello_splash_icon"
+            android:fillType="evenOdd"
+            android:pathData="M50,52 H206 A22,22 0 0 1 228,74 V112 H28 V74 A22,22 0 0 1 50,52 Z M114,72 H142 A6,6 0 0 1 142,84 H114 A6,6 0 0 1 114,72 Z" />
+        <path
+            android:name="outline"
+            android:fillColor="#00000000"
+            android:strokeColor="@color/hello_splash_icon"
+            android:strokeWidth="12"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M34,92 V176 A22,22 0 0 0 56,198 H200 A22,22 0 0 0 222,176 V92" />
+        <path
+            android:name="squiggle"
+            android:fillColor="#00000000"
+            android:strokeColor="@color/hello_splash_icon"
+            android:strokeAlpha="0"
+            android:strokeWidth="11"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:trimPathEnd="0"
+            android:pathData="M64,160 C80,138 92,178 108,156 S134,140 148,160 S176,150 192,154" />
+    </group>
+</vector>

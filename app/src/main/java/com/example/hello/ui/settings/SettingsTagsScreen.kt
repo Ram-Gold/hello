@@ -116,7 +116,7 @@ fun SettingsTagsScreen(
         },
         topBar = {
             PixelStyleTopBar(
-                title = "Directory & Tags",
+                title = "People & Tags",
                 onNavigateBack = onNavigateBack,
                 modifier = Modifier.padding(
                     top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -125,7 +125,7 @@ fun SettingsTagsScreen(
                     IconButton(onClick = { showTaxonomyInfoDialog = true }) {
                         Icon(
                             imageVector = HelloIcons.Info,
-                            contentDescription = "About Tag Taxonomy",
+                            contentDescription = "About Tags",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -162,8 +162,8 @@ fun SettingsTagsScreen(
         ) {
             item {
                 SettingsItem(
-                    title = "Display Terminology",
-                    subtitle = "Directory tab label (${uiState.terminology.pluralTitle})",
+                    title = "Tab Name",
+                    subtitle = "Main tab label (${uiState.terminology.pluralTitle})",
                     shape = shapeFor(0, 1),
                     leadingIcon = {
                         Icon(
@@ -228,7 +228,7 @@ fun SettingsTagsScreen(
                 }
             } else {
                 item {
-                    SettingsSubsection(title = "Active Labels (${uiState.tags.size})") {
+                    SettingsSubsection(title = "Your Tags (${uiState.tags.size})") {
                         val tags = uiState.tags
                         tags.forEachIndexed { index, tag ->
                             Surface(
@@ -346,19 +346,19 @@ fun SettingsTagsScreen(
             shape = RoundedCornerShape(16.dp),
             title = {
                 Text(
-                    text = "Relationship Taxonomy",
+                    text = "About Tags",
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold)
                 )
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Tags are lightweight freeform labels attached to Contacts. Edit names and palette tones, or merge duplicate tags without data loss.",
+                        text = "Tags help you organize the people you know. Rename them, pick colors, or merge duplicates anytime.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = "Display Terminology sets your main tab name (${uiState.terminology.pluralTitle}), while tags organize how you know each person without overlapping labels.",
+                        text = "Tab Name changes your main tab title (${uiState.terminology.pluralTitle}), while tags group people however you like.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -395,17 +395,17 @@ private fun DisplayTerminologyModalSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "Display Terminology",
+                text = "Tab Name",
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                text = "Sets your main directory tab name, while tags organize how you know each person.",
+                text = "Choose what to call your main list tab. Tags still organize how you know each person.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            SettingsSubsection(title = "Directory Names (Recommended)") {
+            SettingsSubsection(title = "Common Names") {
                 val primaryEntries = RelationshipTerminology.primaryDirectoryOptions
                 primaryEntries.forEachIndexed { index, option ->
                     val titleText = if (option == RelationshipTerminology.PEOPLE) {
@@ -423,7 +423,7 @@ private fun DisplayTerminologyModalSheet(
                 }
             }
 
-            SettingsSubsection(title = "Specialized Labels") {
+            SettingsSubsection(title = "Other Options") {
                 val secondaryEntries = RelationshipTerminology.entries.filterNot { it.isPrimaryDirectoryOption }
                 secondaryEntries.forEachIndexed { index, option ->
                     SelectableSettingItem(

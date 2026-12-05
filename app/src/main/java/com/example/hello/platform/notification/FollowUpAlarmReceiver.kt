@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import com.example.hello.data.local.HelloDatabase
+import com.example.hello.domain.model.FollowUpKind
 import com.example.hello.domain.model.formatParticipantNames
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -33,6 +34,10 @@ class FollowUpAlarmReceiver : BroadcastReceiver() {
 
                 val activeContacts = FollowUpNotificationHelper.resolveActiveContactsForFollowUp(db, followUp)
                 if (activeContacts.isEmpty()) return@launch
+                if (followUp.kind == FollowUpKind.BIRTHDAY.name) {
+                    val primary = activeContacts.first()
+                    if (primary.birthday == null || !primary.birthdayReminderEnabled) return@launch
+                }
 
                 FollowUpNotificationHelper.showFollowUpNotification(
                     context = appContext,

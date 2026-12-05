@@ -46,53 +46,78 @@ class UpcomingAlertEngine {
         contactsMap: Map<String, Contact>,
         today: LocalDate = LocalDate.now(),
         zoneId: ZoneId = ZoneId.systemDefault()
-    ): List<UpcomingAlert.FollowUpReminder> = followUps
+    ): List<UpcomingAlert> = followUps
         .mapNotNull { fu ->
             if (fu.isDone) return@mapNotNull null
             val activeParticipants = fu.resolvedParticipantIds()
                 .mapNotNull { contactsMap[it] }
                 .filterNot { it.isArchived }
             if (activeParticipants.isEmpty()) return@mapNotNull null
-            fu to formatParticipantNames(activeParticipants.map { it.name })
-        }
-        .sortedBy { (fu, _) -> fu.dueAt }
-        .map { (fu, contactName) ->
             val dueDate = fu.dueAt.atZone(zoneId).toLocalDate()
             val daysUntil = ChronoUnit.DAYS.between(today, dueDate)
-            val dueText = when {
-                daysUntil < 0L -> "Overdue"
-                daysUntil == 0L -> "Today"
-                daysUntil == 1L -> "Tomorrow"
-                else -> "In $daysUntil days"
+            if (fu.isBirthday && daysUntil !in 0L..FollowUp.BIRTHDAY_HOME_HORIZON_DAYS) {
+                return@mapNotNull null
             }
-            UpcomingAlert.FollowUpReminder(
-                id = fu.id,
-                contactName = contactName,
-                taskDescription = fu.note,
-                dueText = dueText
-            )
+            Triple(fu, activeParticipants, daysUntil)
         }
-
-    fun computeBirthdayAlerts(
-        contacts: Collection<Contact>,
-        today: LocalDate = LocalDate.now()
-    ): List<UpcomingAlert.BirthdayAlert> = contacts
-        .filterNot { it.isArchived }
-        .mapNotNull { contact ->
-            val bday = contact.birthday ?: return@mapNotNull null
-            val nextBday = nextAnnualBirthday(bday, today)
-            val daysUntil = ChronoUnit.DAYS.between(today, nextBday)
-            if (daysUntil in 0..14) {
+        .sortedBy { (fu, _, _) -> fu.dueAt }
+        .map { (fu, activeParticipants, daysUntil) ->
+            val contactName = formatParticipantNames(activeParticipants.map { it.name })
+            val primaryContact = activeParticipants.first()
+            if (fu.isBirthday) {
+                val dueDate = fu.dueAt.atZone(zoneId).toLocalDate()
                 val dateText = when (daysUntil) {
                     0L -> "Today!"
                     1L -> "Tomorrow"
                     else -> "In $daysUntil days"
                 }
                 UpcomingAlert.BirthdayAlert(
-                    id = "bday-${contact.id}",
+                    id = fu.id,
+                    contactId = primaryContact.id,
+                    contactName = contactName,
+                    dateText = dateText,
+                    note = fu.note,
+                    turningAge = FollowUp.computeTurningAge(primaryContact.birthday, dueDate)
+                )
+            } else {
+                val dueText = when {
+                    daysUntil < 0L -> "Overdue"
+                    daysUntil == 0L -> "Today"
+                    daysUntil == 1L -> "Tomorrow"
+                    else -> "In $daysUntil days"
+                }
+                UpcomingAlert.FollowUpReminder(
+                    id = fu.id,
+                    contactName = contactName,
+                    taskDescription = fu.note,
+                    dueText = dueText,
+                    contactId = primaryContact.id
+                )
+            }
+        }
+
+    fun computeBirthdayAlerts(
+        contacts: Collection<Contact>,
+        today: LocalDate = LocalDate.now()
+    ): List<UpcomingAlert.BirthdayAlert> = contacts
+        .filterNot { it.isArchived || !it.birthdayReminderEnabled }
+        .mapNotNull { contact ->
+            val bday = contact.birthday ?: return@mapNotNull null
+            val nextBday = nextAnnualBirthday(bday, today)
+            val daysUntil = ChronoUnit.DAYS.between(today, nextBday)
+            if (daysUntil in 0..FollowUp.BIRTHDAY_HOME_HORIZON_DAYS) {
+                val dateText = when (daysUntil) {
+                    0L -> "Today!"
+                    1L -> "Tomorrow"
+                    else -> "In $daysUntil days"
+                }
+                UpcomingAlert.BirthdayAlert(
+                    id = FollowUp.birthdayFollowUpId(contact.id),
                     contactId = contact.id,
                     contactName = contact.name,
-                    dateText = dateText
+                    dateText = dateText,
+                    note = FollowUp.defaultBirthdayNote(contact.name),
+                    turningAge = FollowUp.computeTurningAge(bday, nextBday)
                 )
             } else {
                 null
@@ -108,7 +133,16 @@ class UpcomingAlertEngine {
         zoneId: ZoneId = ZoneOffset.UTC
     ): List<UpcomingAlert.SerendipityPrompt> {
         val pendingContactIds = pendingFollowUps
-            .filter { it.doneAt == null }
+            .filter { fu ->
+                if (fu.isDone) return@filter false
+                if (!fu.isBirthday) return@filter true
+                FollowUp.isVisibleWithinHorizon(
+                    followUp = fu,
+                    today = today,
+                    horizonDays = FollowUp.BIRTHDAY_HOME_HORIZON_DAYS,
+                    zoneId = zoneId
+                )
+            }
             .flatMap { it.resolvedParticipantIds() }
             .toSet()
         val encounterCountByContact = mutableMapOf<String, Int>()

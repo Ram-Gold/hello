@@ -46,7 +46,7 @@ class QuickCapturePopoverSizingTest {
     @Test
     fun resolveDetailChipCornerRadiusDp_morphsFromFullPillToSquircleWhenActive() {
         assertEquals(19f, resolveDetailChipCornerRadiusDp(isSelectedOrActive = false), 0.01f)
-        assertEquals(10f, resolveDetailChipCornerRadiusDp(isSelectedOrActive = true), 0.01f)
+        assertEquals(8f, resolveDetailChipCornerRadiusDp(isSelectedOrActive = true), 0.01f)
     }
 
     @Test

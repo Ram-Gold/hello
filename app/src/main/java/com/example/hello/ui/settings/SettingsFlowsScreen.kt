@@ -84,7 +84,7 @@ fun SettingsFlowsScreen(
         },
         topBar = {
             PixelStyleTopBar(
-                title = "Capture Flow",
+                title = "Quick Add",
                 onNavigateBack = onNavigateBack,
                 modifier = Modifier.padding(
                     top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -101,7 +101,7 @@ fun SettingsFlowsScreen(
                     ) {
                         Icon(
                             imageVector = HelloIcons.Plus,
-                            contentDescription = "New Flow Preset",
+                            contentDescription = "New Preset",
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -123,7 +123,7 @@ fun SettingsFlowsScreen(
         ) {
             // Section 1: Active Preset Selection
             item {
-                SettingsSubsection(title = "Active Flow Preset") {
+                SettingsSubsection(title = "Active Preset") {
                     val presets = uiState.flowPresets
                     presets.forEachIndexed { index, preset ->
                         val isActive = preset.id == uiState.activeFlowPresetId
@@ -140,10 +140,10 @@ fun SettingsFlowsScreen(
                 }
             }
 
-            // Section 2: Edit Components of Selected Preset
+            // Section 2: Edit Fields of Selected Preset
             if (editingPreset != null) {
                 item {
-                    SettingsSubsection(title = "${editingPreset.name} Capture Components") {
+                    SettingsSubsection(title = "${editingPreset.name} Fields") {
                         val components = editingPreset.components.filter {
                             it.type != CaptureComponentType.NAME && it.type != CaptureComponentType.NOTE
                         }
@@ -261,12 +261,12 @@ fun SettingsFlowsScreen(
                     }
                 }
 
-                // Section 3: Flow Actions
+                // Section 3: Preset Actions
                 item {
-                    SettingsSubsection(title = "Flow Actions") {
+                    SettingsSubsection(title = "Preset Actions") {
                         SettingsItem(
-                            title = "Add Component",
-                            subtitle = "Add another field to this capture flow",
+                            title = "Add Field",
+                            subtitle = "Add another field to this Quick Add preset",
                             shape = shapeFor(0, 2),
                             leadingIcon = {
                                 Icon(
@@ -280,8 +280,8 @@ fun SettingsFlowsScreen(
 
                         if (editingPreset.isSystemPreset) {
                             SettingsItem(
-                                title = "Reset Components",
-                                subtitle = "Restore default component order and fields",
+                                title = "Reset Fields",
+                                subtitle = "Restore default field order and selection",
                                 shape = shapeFor(1, 2),
                                 leadingIcon = {
                                     Icon(
@@ -296,8 +296,8 @@ fun SettingsFlowsScreen(
                             )
                         } else {
                             SettingsItem(
-                                title = "Delete Flow",
-                                subtitle = "Remove this custom capture flow",
+                                title = "Delete Preset",
+                                subtitle = "Remove this custom Quick Add preset",
                                 shape = shapeFor(1, 2),
                                 titleColor = MaterialTheme.colorScheme.error,
                                 leadingIcon = {
@@ -316,20 +316,20 @@ fun SettingsFlowsScreen(
         }
     }
 
-    // Dialog: Create New Flow Preset
+    // Dialog: Create New Preset
     if (uiState.isCreatePresetDialogOpen) {
         var presetName by remember { mutableStateOf("") }
         var presetDesc by remember { mutableStateOf("") }
 
         AlertDialog(
             onDismissRequest = { onEvent(SettingsUiEvent.OnCloseCreatePresetDialog) },
-            title = { Text("New Capture Flow") },
+            title = { Text("New Preset") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     OutlinedTextField(
                         value = presetName,
                         onValueChange = { presetName = it },
-                        label = { Text("Flow Name") },
+                        label = { Text("Preset Name") },
                         placeholder = { Text("e.g. Meetup / Startup Club") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
@@ -364,13 +364,13 @@ fun SettingsFlowsScreen(
         )
     }
 
-    // Dialog: Confirm Delete Custom Flow Preset
+    // Dialog: Confirm Delete Custom Preset
     pendingDeletePreset?.let { presetToDelete ->
         AlertDialog(
             onDismissRequest = { pendingDeletePreset = null },
             title = { Text("Delete ${presetToDelete.name}?") },
             text = {
-                Text("This custom capture flow will be removed and your active flow will switch to Default.")
+                Text("This custom preset will be removed and your active preset will switch to Default.")
             },
             confirmButton = {
                 TextButton(
@@ -390,7 +390,7 @@ fun SettingsFlowsScreen(
         )
     }
 
-    // Dialog: Add Capture Component
+    // Dialog: Add Quick Add Field
     if (showAddComponentDialog && editingPreset != null) {
         val existingTypes = editingPreset.components.map { it.type }.toSet()
         val availableTypes = CaptureComponentType.entries.filter {
@@ -401,7 +401,7 @@ fun SettingsFlowsScreen(
 
         AlertDialog(
             onDismissRequest = { showAddComponentDialog = false },
-            title = { Text("Add Component to ${editingPreset.name}") },
+            title = { Text("Add Field to ${editingPreset.name}") },
             text = {
                 Column(
                     modifier = Modifier

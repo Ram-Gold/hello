@@ -1,7 +1,7 @@
 # 0024. Resilient Birthday Input, 14-Day Horizon, and Ambient Celebrations
 
 Date: 2026-11-08
-Status: Accepted
+Status: Partially superseded by ADR-0043 (30-day timeline birthday reveal horizon and actionable Birthday Reminders)
 
 ## Context
 

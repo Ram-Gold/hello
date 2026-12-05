@@ -429,6 +429,146 @@ class HelloToastHostTest {
         assertEquals(0.96f, calculateToastSwipeScale(300f, pillWidth), 0.001f)
         assertEquals(0.96f, calculateToastSwipeScale(-500f, pillWidth), 0.001f)
     }
+
+    @Test
+    fun saveUndoToastDurations_andCountdownBarContrastOnMonochromeInverseSurface() {
+        assertEquals(5000L, TOAST_DURATION_SAVE_UNDO_MS)
+        assertEquals(1800L, TOAST_DURATION_UNDO_FOLLOWUP_MS)
+        assertTrue(
+            shouldShowToastCountdown(
+                message = "Saved Maya & logged encounter!",
+                actionLabel = "Undo",
+                durationMs = TOAST_DURATION_SAVE_UNDO_MS
+            )
+        )
+        assertFalse(
+            shouldShowToastCountdown(
+                message = "Removed Maya",
+                actionLabel = null,
+                durationMs = TOAST_DURATION_UNDO_FOLLOWUP_MS
+            )
+        )
+
+        // Monochrome Light: primary == inverseSurface (dark), so SAVED bar falls back to inverseOnSurface (white)
+        assertEquals(
+            com.example.hello.ui.theme.MonochromeLightColorScheme.inverseOnSurface,
+            resolveToastCountdownBarColor(
+                ToastSemanticType.SAVED,
+                com.example.hello.ui.theme.MonochromeLightColorScheme
+            )
+        )
+        // Monochrome Dark: primary == inverseSurface (white), so SAVED bar falls back to inverseOnSurface (dark)
+        assertEquals(
+            com.example.hello.ui.theme.MonochromeDarkColorScheme.inverseOnSurface,
+            resolveToastCountdownBarColor(
+                ToastSemanticType.SAVED,
+                com.example.hello.ui.theme.MonochromeDarkColorScheme
+            )
+        )
+        // Destructive DELETE retains high-contrast error red on both schemes
+        assertEquals(
+            com.example.hello.ui.theme.MonochromeLightColorScheme.error,
+            resolveToastCountdownBarColor(
+                ToastSemanticType.DELETE,
+                com.example.hello.ui.theme.MonochromeLightColorScheme
+            )
+        )
+    }
+
+    @Test
+    fun resolveToastTapTargetContactId_returnsIdOnlyWhenPresentAndNotCurrentlyViewed() {
+        assertNull(resolveToastTapTargetContactId(targetContactId = null, activeContactId = null))
+        assertNull(resolveToastTapTargetContactId(targetContactId = "", activeContactId = null))
+        assertNull(resolveToastTapTargetContactId(targetContactId = "   ", activeContactId = null))
+
+        // Already viewing this exact Contact Profile Screen -> non-tappable no-op
+        assertNull(resolveToastTapTargetContactId(targetContactId = "contact-1", activeContactId = "contact-1"))
+
+        // On Home/People/Timeline (activeContactId == null) -> tappable
+        assertEquals(
+            "contact-1",
+            resolveToastTapTargetContactId(targetContactId = "contact-1", activeContactId = null)
+        )
+
+        // Viewing a different Contact Profile -> tappable
+        assertEquals(
+            "contact-2",
+            resolveToastTapTargetContactId(targetContactId = " contact-2 ", activeContactId = "contact-1")
+        )
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun showHelloToast_carriesTargetContactIdOnVisuals_andDefaultsToNull() = runTest {
+        val hostState = SnackbarHostState()
+
+        val saveJob = launch {
+            hostState.showHelloToast(
+                message = "Saved Maya & logged encounter!",
+                actionLabel = "Undo",
+                durationMs = TOAST_DURATION_SAVE_UNDO_MS,
+                targetContactId = "contact-maya"
+            )
+        }
+        advanceTimeBy(200L)
+        val saveVisuals = hostState.currentSnackbarData?.visuals as? HelloToastVisuals
+        assertEquals("contact-maya", saveVisuals?.targetContactId)
+        assertEquals("Undo", saveVisuals?.actionLabel)
+        hostState.currentSnackbarData?.dismiss()
+        advanceTimeBy(50L)
+        assertFalse(saveJob.isActive)
+
+        val undoFollowUpJob = launch {
+            hostState.showHelloToast(
+                message = "Removed Maya",
+                durationMs = TOAST_DURATION_UNDO_FOLLOWUP_MS,
+                semanticType = ToastSemanticType.SUCCESS
+            )
+        }
+        advanceTimeBy(200L)
+        val undoVisuals = hostState.currentSnackbarData?.visuals as? HelloToastVisuals
+        assertNull(undoVisuals?.targetContactId)
+        hostState.currentSnackbarData?.dismiss()
+        advanceTimeBy(50L)
+        assertFalse(undoFollowUpJob.isActive)
+    }
+
+    @Test
+    fun parseContactDeepLinkRequest_handlesWidgetClearToHomeAndRepeatedNonces() {
+        assertNull(
+            com.example.hello.parseContactDeepLinkRequest(
+                action = "android.intent.action.MAIN",
+                contactId = "contact-1",
+                clearToHome = true,
+                nonce = 1L
+            )
+        )
+        assertNull(
+            com.example.hello.parseContactDeepLinkRequest(
+                action = com.example.hello.platform.notification.FollowUpNotificationHelper.ACTION_VIEW_CONTACT,
+                contactId = "   ",
+                clearToHome = true,
+                nonce = 1L
+            )
+        )
+
+        val first = com.example.hello.parseContactDeepLinkRequest(
+            action = com.example.hello.platform.notification.FollowUpNotificationHelper.ACTION_VIEW_CONTACT,
+            contactId = " contact-42 ",
+            clearToHome = true,
+            nonce = 1L
+        )
+        val second = com.example.hello.parseContactDeepLinkRequest(
+            action = com.example.hello.platform.notification.FollowUpNotificationHelper.ACTION_VIEW_CONTACT,
+            contactId = "contact-42",
+            clearToHome = true,
+            nonce = 2L
+        )
+        assertEquals("contact-42", first?.contactId)
+        assertTrue(first?.clearToHome == true)
+        assertEquals(1L, first?.nonce)
+        assertTrue("Distinct nonces allow re-opening the same Contact Profile from widget", first != second)
+    }
 }
 
 

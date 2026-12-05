@@ -48,20 +48,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Cake
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Notifications
-import androidx.compose.material.icons.rounded.Phone
-import androidx.compose.material.icons.rounded.Place
-import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.UnfoldMore
-import androidx.compose.material.icons.rounded.Work
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -87,6 +73,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -109,11 +96,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.example.hello.domain.model.ContactSummary
+import com.example.hello.domain.model.RelationshipTerminology
 import com.example.hello.ui.components.HelloDatePickerDialog
 import com.example.hello.ui.components.LocalReducedMotion
 import com.example.hello.ui.components.MultiContactPickerDialog
 import com.example.hello.ui.components.SelectableAvatarBadge
 import com.example.hello.ui.components.TonalFilterPill
+import com.example.hello.ui.components.TagPillDefaults
 import com.example.hello.ui.components.TonalTagPill
 import com.example.hello.ui.haptics.LocalHelloHaptics
 import com.example.hello.ui.haptics.SemanticHapticType
@@ -127,6 +116,7 @@ import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
+import com.example.hello.ui.components.HelloIcons
 
 private val TIME_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a")
 private val DAY_MONTH_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE, MMM d")
@@ -139,12 +129,25 @@ private val FULL_DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern
  * Serves both Add Contact (Flow A) and Met Again (Flow B) directly above the IME with
  * IME-safe inline detail trays, a floating '+' overflow popover, and Customize Quick Add.
  */
+internal fun resolveQuickCaptureHeaderTitle(
+    isAddContact: Boolean,
+    terminology: RelationshipTerminology = RelationshipTerminology.DEFAULT,
+    titleOverride: String? = null
+): String {
+    if (titleOverride != null) return titleOverride
+    return if (isAddContact) terminology.addActionTitle() else "Add Memory"
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun QuickCaptureComposerCard(
     uiState: QuickActionUiState,
     onEvent: (QuickActionUiEvent) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    preferredTerminology: RelationshipTerminology = RelationshipTerminology.DEFAULT,
+    titleOverride: String? = null,
+    allowModeSwitch: Boolean = true,
+    onOnboardingSkip: (() -> Unit)? = null
 ) {
     val isReducedMotion = LocalReducedMotion.current
     val haptics = LocalHelloHaptics.current
@@ -246,9 +249,9 @@ fun QuickCaptureComposerCard(
             initialHour = uiState.encounterTime.hour,
             initialMinute = uiState.encounterTime.minute
         )
-        AlertDialog(
+        com.example.hello.ui.components.HelloAlertDialog(
             onDismissRequest = { showTimePicker = false },
-            title = { Text("Pick time", fontWeight = FontWeight.Bold) },
+            title = "Pick time",
             text = { TimePicker(state = timePickerState) },
             confirmButton = {
                 TextButton(
@@ -264,8 +267,7 @@ fun QuickCaptureComposerCard(
             },
             dismissButton = {
                 TextButton(onClick = { showTimePicker = false }) { Text("Cancel") }
-            },
-            shape = RoundedCornerShape(16.dp)
+            }
         )
     }
 
@@ -298,24 +300,19 @@ fun QuickCaptureComposerCard(
         }
     }
 
-    val hasOpenPopover = uiState.isPlusPopoverOpen ||
-        uiState.isCustomizeQuickAddOpen ||
-        uiState.activeDetailTray != null
+    val hasOpenPopover = uiState.hasOpenSubOverlay
 
     val dismissOpenPopover = {
-        when {
-            uiState.isCustomizeQuickAddOpen -> onEvent(QuickActionUiEvent.OnToggleCustomizeQuickAdd(false))
-            uiState.isPlusPopoverOpen -> onEvent(QuickActionUiEvent.OnTogglePlusPopover(false))
-            uiState.activeDetailTray != null -> onEvent(QuickActionUiEvent.OnToggleDetailTray(null))
-        }
+        onEvent(QuickActionUiEvent.OnDismissTopOverlay)
     }
 
     var composerCardHeightPx by remember { mutableIntStateOf(0) }
     val popoverBottomPadding = with(density) {
         if (composerCardHeightPx > 0) {
-            (composerCardHeightPx.toDp() - 10.dp).coerceAtLeast(116.dp)
+            // Anchor popovers 8.dp above the composer card's top rim so they never tuck behind it.
+            (composerCardHeightPx.toDp() + 8.dp).coerceAtLeast(134.dp)
         } else {
-            136.dp
+            154.dp
         }
     }
 
@@ -447,7 +444,7 @@ fun QuickCaptureComposerCard(
                                 )
                             }
 
-                            // Editorial Clickable Header + Circular Dismiss Button (ADR-0040)
+                            // Editorial Clickable Header + Circular Dismiss (or Onboarding Skip) Button (ADR-0040 / RAM-77)
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -460,53 +457,110 @@ fun QuickCaptureComposerCard(
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(8.dp))
-                                        .clickable {
-                                            haptics.perform(SemanticHapticType.MODE_TOGGLE)
-                                            runKeepingIme {
-                                                onEvent(QuickActionUiEvent.OnSwitchComposerMode)
+                                        .then(
+                                            if (allowModeSwitch) {
+                                                Modifier.clickable {
+                                                    haptics.perform(SemanticHapticType.MODE_TOGGLE)
+                                                    runKeepingIme {
+                                                        onEvent(QuickActionUiEvent.OnSwitchComposerMode)
+                                                    }
+                                                }
+                                            } else {
+                                                Modifier
                                             }
-                                        }
+                                        )
                                         .padding(horizontal = 4.dp, vertical = 2.dp)
                                 ) {
-                                    AnimatedContent(
-                                        targetState = isAddContact,
-                                        transitionSpec = {
-                                            fadeIn(tween(enterMs, easing = MotionTokens.StrongEaseOut)) togetherWith
-                                                fadeOut(tween(exitMs, easing = MotionTokens.StrongEaseOut))
-                                        },
-                                        label = "composerModeTitle"
-                                    ) { addMode ->
+                                    if (titleOverride != null) {
                                         Text(
-                                            text = if (addMode) "Add Contact" else "Met Again",
+                                            text = titleOverride,
                                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
+                                    } else {
+                                        AnimatedContent(
+                                            targetState = isAddContact,
+                                            transitionSpec = {
+                                                fadeIn(tween(enterMs, easing = MotionTokens.StrongEaseOut)) togetherWith
+                                                    fadeOut(tween(exitMs, easing = MotionTokens.StrongEaseOut))
+                                            },
+                                            label = "composerModeTitle"
+                                        ) { addMode ->
+                                            Text(
+                                                text = resolveQuickCaptureHeaderTitle(
+                                                    isAddContact = addMode,
+                                                    terminology = preferredTerminology
+                                                ),
+                                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                        }
                                     }
-                                    Icon(
-                                        imageVector = Icons.Rounded.UnfoldMore,
-                                        contentDescription = if (isAddContact) "Switch to Met Again" else "Switch to Add Contact",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(16.dp)
-                                    )
+                                    if (allowModeSwitch) {
+                                        Icon(
+                                            imageVector = HelloIcons.ChevronsUpDown,
+                                            contentDescription = if (isAddContact) "Switch to Add Memory" else "Switch to Add Contact",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
                                 }
 
-                                Box(
-                                    modifier = Modifier
-                                        .size(32.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.surfaceContainer)
-                                        .clickable {
-                                            haptics.perform(SemanticHapticType.MODE_TOGGLE)
-                                            onEvent(QuickActionUiEvent.OnDismiss)
-                                        },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Close,
-                                        contentDescription = "Close",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(16.dp)
-                                    )
+                                if (onOnboardingSkip != null) {
+                                    Box(
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .clickable(
+                                                interactionSource = remember { MutableInteractionSource() },
+                                                indication = null
+                                            ) {
+                                                haptics.perform(SemanticHapticType.MODE_TOGGLE)
+                                                onOnboardingSkip()
+                                            },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .background(MaterialTheme.colorScheme.surfaceContainer)
+                                                .padding(horizontal = 14.dp, vertical = 7.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = "Skip",
+                                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .clickable(
+                                                interactionSource = remember { MutableInteractionSource() },
+                                                indication = null
+                                            ) {
+                                                haptics.perform(SemanticHapticType.MODE_TOGGLE)
+                                                onEvent(QuickActionUiEvent.OnDismiss)
+                                            },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(32.dp)
+                                                .clip(CircleShape)
+                                                .background(MaterialTheme.colorScheme.surfaceContainer),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = HelloIcons.X,
+                                                contentDescription = "Close",
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -561,7 +615,7 @@ fun QuickCaptureComposerCard(
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(
                                 capitalization = KeyboardCapitalization.Words,
-                                imeAction = if (isAddContact) ImeAction.Done else ImeAction.Next
+                                imeAction = ImeAction.Done
                             ),
                             keyboardActions = KeyboardActions(
                                 onNext = {
@@ -701,19 +755,7 @@ fun QuickCaptureComposerCard(
                         )
                         Box(
                             modifier = Modifier
-                                .size(38.dp)
-                                .graphicsLayer {
-                                    scaleX = plusScale
-                                    scaleY = plusScale
-                                }
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(
-                                    if (uiState.isPlusPopoverOpen || uiState.isCustomizeQuickAddOpen) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.surfaceContainer
-                                    }
-                                )
+                                .size(48.dp)
                                 .clickable(
                                     interactionSource = plusInteraction,
                                     indication = null
@@ -723,16 +765,34 @@ fun QuickCaptureComposerCard(
                                 },
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Add,
-                                contentDescription = "More details",
-                                tint = if (uiState.isPlusPopoverOpen || uiState.isCustomizeQuickAddOpen) {
-                                    MaterialTheme.colorScheme.onPrimary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                },
-                                modifier = Modifier.size(20.dp)
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .graphicsLayer {
+                                        scaleX = plusScale
+                                        scaleY = plusScale
+                                    }
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(
+                                        if (uiState.isPlusPopoverOpen || uiState.isCustomizeQuickAddOpen) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceContainer
+                                        }
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = HelloIcons.Plus,
+                                    contentDescription = "More details",
+                                    tint = if (uiState.isPlusPopoverOpen || uiState.isCustomizeQuickAddOpen) {
+                                        MaterialTheme.colorScheme.onPrimary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
 
                         // Scrollable Detail Buttons with dynamic left & right edge fades
@@ -802,30 +862,41 @@ fun QuickCaptureComposerCard(
                                 }
                             }
 
+                            val leftFadeBrush = remember(surfaceColor) {
+                                Brush.horizontalGradient(
+                                    colorStops = arrayOf(
+                                        0f to surfaceColor,
+                                        0.45f to surfaceColor.copy(alpha = 0.72f),
+                                        1f to Color.Transparent
+                                    )
+                                )
+                            }
+                            val rightFadeBrush = remember(surfaceColor) {
+                                Brush.horizontalGradient(
+                                    colorStops = arrayOf(
+                                        0f to Color.Transparent,
+                                        0.5f to surfaceColor.copy(alpha = 0.78f),
+                                        1f to surfaceColor
+                                    )
+                                )
+                            }
+
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.CenterStart)
-                                    .width(18.dp)
+                                    .width(20.dp)
                                     .height(38.dp)
                                     .graphicsLayer { alpha = leftFadeAlpha }
-                                    .background(
-                                        Brush.horizontalGradient(
-                                            colors = listOf(surfaceColor, Color.Transparent)
-                                        )
-                                    )
+                                    .background(leftFadeBrush)
                             )
 
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.CenterEnd)
-                                    .width(18.dp)
+                                    .width(28.dp)
                                     .height(38.dp)
                                     .graphicsLayer { alpha = rightFadeAlpha }
-                                    .background(
-                                        Brush.horizontalGradient(
-                                            colors = listOf(Color.Transparent, surfaceColor)
-                                        )
-                                    )
+                                    .background(rightFadeBrush)
                             )
                         }
 
@@ -839,7 +910,7 @@ fun QuickCaptureComposerCard(
                         )
                         Box(
                             modifier = Modifier
-                                .size(44.dp)
+                                .size(48.dp)
                                 .graphicsLayer {
                                     scaleX = saveScale
                                     scaleY = saveScale
@@ -855,8 +926,8 @@ fun QuickCaptureComposerCard(
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                                contentDescription = if (isAddContact) "Save contact" else "Save encounter",
+                                imageVector = HelloIcons.ArrowRight,
+                                contentDescription = if (isAddContact) "Save contact" else "Save memory",
                                 tint = MaterialTheme.colorScheme.onPrimary,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -915,7 +986,7 @@ fun QuickCaptureComposerCard(
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .padding(start = 16.dp, bottom = popoverBottomPadding)
-                .zIndex(2f)
+                .zIndex(20f)
         ) {
             PlusOverflowPopover(
                 isAddContact = isAddContact,
@@ -1034,7 +1105,7 @@ private fun InlineParticipantChip(
                 overflow = TextOverflow.Ellipsis
             )
             Icon(
-                imageVector = Icons.Rounded.Close,
+                imageVector = HelloIcons.X,
                 contentDescription = "Remove ${contact.name}",
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier
@@ -1119,7 +1190,7 @@ private fun MetAgainPredictiveStrip(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Add,
+                            imageVector = HelloIcons.Plus,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(15.dp)
@@ -1152,7 +1223,7 @@ private fun computePredictiveGhostSuffix(
 }
 
 internal fun resolveDetailChipCornerRadiusDp(isSelectedOrActive: Boolean): Float =
-    if (isSelectedOrActive) 10f else 19f
+    if (isSelectedOrActive) 8f else 19f
 
 @Composable
 private fun DetailActionChip(
@@ -1179,48 +1250,60 @@ private fun DetailActionChip(
     val bg = if (isFilled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest
     val fg = if (isFilled) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
 
-    Row(
+    // 48dp minimum interactive touch target wrapping the 38dp visual pill;
+    // morphs stadium -> 8dp squircle purely in the draw phase (zero per-frame Shape allocation).
+    Box(
+        contentAlignment = Alignment.Center,
         modifier = Modifier
-            .height(38.dp)
-            .graphicsLayer {
-                scaleX = pressScale
-                scaleY = pressScale
-                shape = RoundedCornerShape(cornerRadiusState.value)
-                clip = true
-            }
-            .background(bg)
+            .heightIn(min = 48.dp)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
                 onClick = onClick
             )
-            .padding(start = 11.dp, end = if (showClear) 8.dp else 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = fg,
-            modifier = Modifier.size(15.dp)
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-            color = fg,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        if (showClear) {
+        Row(
+            modifier = Modifier
+                .height(38.dp)
+                .graphicsLayer {
+                    scaleX = pressScale
+                    scaleY = pressScale
+                }
+                .drawBehind {
+                    val radiusPx = cornerRadiusState.value.toPx()
+                    drawRoundRect(
+                        color = bg,
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(radiusPx, radiusPx)
+                    )
+                }
+                .padding(start = 11.dp, end = if (showClear) 8.dp else 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
             Icon(
-                imageVector = Icons.Rounded.Close,
-                contentDescription = "Clear $label",
-                tint = fg.copy(alpha = 0.72f),
-                modifier = Modifier
-                    .size(15.dp)
-                    .clip(CircleShape)
-                    .clickable(onClick = onClear)
+                imageVector = icon,
+                contentDescription = null,
+                tint = fg,
+                modifier = Modifier.size(15.dp)
             )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                color = fg,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (showClear) {
+                Icon(
+                    imageVector = HelloIcons.X,
+                    contentDescription = "Clear $label",
+                    tint = fg.copy(alpha = 0.72f),
+                    modifier = Modifier
+                        .size(15.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onClear)
+                )
+            }
         }
     }
 }
@@ -1316,22 +1399,22 @@ private fun PlusOverflowPopover(
                     .verticalScroll(scrollState)
                     .padding(6.dp)
             ) {
-                PopoverMenuRow(icon = Icons.Rounded.Edit, label = "Notes", onClick = onSelectNote)
+                PopoverMenuRow(icon = HelloIcons.Edit2, label = "Notes", onClick = onSelectNote)
                 if (isAddContact) {
-                    PopoverMenuRow(icon = Icons.Rounded.Work, label = "Occupation", onClick = { onSelectDetail(QuickCaptureDetailKey.OCCUPATION) })
-                    PopoverMenuRow(icon = Icons.Rounded.Phone, label = "Phone & Email", onClick = { onSelectDetail(QuickCaptureDetailKey.CONTACT_INFO) })
-                    PopoverMenuRow(icon = Icons.Rounded.Cake, label = "Birthday", onClick = { onSelectDetail(QuickCaptureDetailKey.BIRTHDAY) })
-                    PopoverMenuRow(icon = Icons.Rounded.Tune, label = "Custom field", onClick = { onSelectDetail(QuickCaptureDetailKey.CUSTOM) })
+                    PopoverMenuRow(icon = HelloIcons.Briefcase, label = "Occupation", onClick = { onSelectDetail(QuickCaptureDetailKey.OCCUPATION) })
+                    PopoverMenuRow(icon = HelloIcons.Phone, label = "Phone & Email", onClick = { onSelectDetail(QuickCaptureDetailKey.CONTACT_INFO) })
+                    PopoverMenuRow(icon = HelloIcons.Gift, label = "Birthday", onClick = { onSelectDetail(QuickCaptureDetailKey.BIRTHDAY) })
+                    PopoverMenuRow(icon = HelloIcons.Sliders, label = "Custom field", onClick = { onSelectDetail(QuickCaptureDetailKey.CUSTOM) })
                 } else {
-                    PopoverMenuRow(icon = Icons.Rounded.Place, label = "Location", onClick = { onSelectDetail(QuickCaptureDetailKey.LOCATION) })
-                    PopoverMenuRow(icon = Icons.Rounded.Schedule, label = "Date & Time", onClick = { onSelectDetail(QuickCaptureDetailKey.TIME) })
-                    PopoverMenuRow(icon = Icons.Rounded.Notifications, label = "Reminder", onClick = { onSelectDetail(QuickCaptureDetailKey.REMINDER) })
+                    PopoverMenuRow(icon = HelloIcons.MapPin, label = "Location", onClick = { onSelectDetail(QuickCaptureDetailKey.LOCATION) })
+                    PopoverMenuRow(icon = HelloIcons.Clock, label = "Date & Time", onClick = { onSelectDetail(QuickCaptureDetailKey.TIME) })
+                    PopoverMenuRow(icon = HelloIcons.Bell, label = "Reminder", onClick = { onSelectDetail(QuickCaptureDetailKey.REMINDER) })
                 }
                 HorizontalDivider(
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
                 )
-                PopoverMenuRow(icon = Icons.Rounded.Tune, label = "Customize Quick Add", onClick = onOpenCustomize)
+                PopoverMenuRow(icon = HelloIcons.Sliders, label = "Customize Quick Add", onClick = onOpenCustomize)
             }
         }
     }
@@ -1395,12 +1478,12 @@ private fun CustomizeQuickAddPanel(
             ) {
                 Text(
                     text = "CUSTOMIZE QUICK ADD",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
                     text = "Done",
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier
                         .clip(CircleShape)
@@ -1523,7 +1606,7 @@ private fun FloatingDetailPopover(
                         else -> "Current GPS"
                     }
                     FloatingPopoverOptionRow(
-                        icon = Icons.Rounded.Place,
+                        icon = HelloIcons.MapPin,
                         label = gpsLabel,
                         meta = if (uiState.capturedLatitude != null) "GPS" else "Foreground",
                         isSelected = uiState.isLocatingGps || (uiState.capturedLatitude != null && uiState.capturedLongitude != null),
@@ -1539,7 +1622,7 @@ private fun FloatingDetailPopover(
                             uiState.encounterPlaceId == place.id
                         }
                         FloatingPopoverOptionRow(
-                            icon = Icons.Rounded.Place,
+                            icon = HelloIcons.MapPin,
                             label = place.label,
                             meta = "Saved",
                             isSelected = selected,
@@ -1559,7 +1642,7 @@ private fun FloatingDetailPopover(
                     )
                     val customPlaceVal = if (isAddContact) uiState.customPlaceName else uiState.encounterCustomPlaceName
                     PopoverInputRow(
-                        icon = Icons.Rounded.Add,
+                        icon = HelloIcons.Plus,
                         value = customPlaceVal,
                         onValueChange = { text ->
                             if (isAddContact) {
@@ -1583,7 +1666,7 @@ private fun FloatingDetailPopover(
                         uiState.encounterTime.format(TIME_FORMATTER)
                     }
                     FloatingPopoverOptionRow(
-                        icon = Icons.Rounded.Schedule,
+                        icon = HelloIcons.Clock,
                         label = "Today",
                         meta = today.format(DAY_MONTH_FORMATTER),
                         isSelected = isToday && !uiState.isEncounterTimeCustomized,
@@ -1593,7 +1676,7 @@ private fun FloatingDetailPopover(
                         }
                     )
                     FloatingPopoverOptionRow(
-                        icon = Icons.Rounded.Schedule,
+                        icon = HelloIcons.Clock,
                         label = "Yesterday",
                         meta = yesterday.format(DAY_MONTH_FORMATTER),
                         isSelected = isYesterday,
@@ -1603,14 +1686,14 @@ private fun FloatingDetailPopover(
                         }
                     )
                     FloatingPopoverOptionRow(
-                        icon = Icons.Rounded.Schedule,
+                        icon = HelloIcons.Clock,
                         label = "Pick time",
                         meta = timeLabel,
                         isSelected = uiState.isEncounterTimeCustomized,
                         onClick = onOpenTimePicker
                     )
                     FloatingPopoverOptionRow(
-                        icon = Icons.Rounded.Schedule,
+                        icon = HelloIcons.Clock,
                         label = "Custom date…",
                         meta = if (!isToday && !isYesterday) {
                             uiState.encounterDate.format(SHORT_MONTH_DAY_FORMATTER)
@@ -1626,14 +1709,15 @@ private fun FloatingDetailPopover(
                     if (uiState.suggestedTags.isNotEmpty()) {
                         FlowRow(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(TagPillDefaults.PillSpacing),
+                            verticalArrangement = Arrangement.spacedBy(TagPillDefaults.PillSpacing)
                         ) {
                             uiState.suggestedTags.take(12).forEach { tag ->
                                 TonalTagPill(
                                     tag = tag,
                                     isSelected = tag.id in uiState.selectedTagIds,
-                                    onClick = { onEvent(QuickActionUiEvent.OnToggleTag(tag.id)) }
+                                    onClick = { onEvent(QuickActionUiEvent.OnToggleTag(tag.id)) },
+                                    enforceMinTouchTarget = false
                                 )
                             }
                         }
@@ -1643,7 +1727,7 @@ private fun FloatingDetailPopover(
                         )
                     }
                     PopoverInputRow(
-                        icon = Icons.Rounded.Add,
+                        icon = HelloIcons.Plus,
                         value = uiState.customTagInput,
                         onValueChange = { onEvent(QuickActionUiEvent.OnCustomTagInputChange(it)) },
                         placeholder = "Create new tag...",
@@ -1668,7 +1752,7 @@ private fun FloatingDetailPopover(
                     )
                     options.forEach { (days, label, meta) ->
                         FloatingPopoverOptionRow(
-                            icon = Icons.Rounded.Notifications,
+                            icon = HelloIcons.Bell,
                             label = label,
                             meta = meta,
                             isSelected = uiState.selectedFollowUpDays == days,
@@ -1682,7 +1766,7 @@ private fun FloatingDetailPopover(
 
                 QuickCaptureDetailKey.OCCUPATION -> {
                     PopoverInputRow(
-                        icon = Icons.Rounded.Work,
+                        icon = HelloIcons.Briefcase,
                         value = uiState.role,
                         onValueChange = { onEvent(QuickActionUiEvent.OnRoleChange(it)) },
                         placeholder = "Role (e.g. Designer)"
@@ -1692,7 +1776,7 @@ private fun FloatingDetailPopover(
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
                     )
                     PopoverInputRow(
-                        icon = Icons.Rounded.Edit,
+                        icon = HelloIcons.Edit2,
                         value = uiState.company,
                         onValueChange = { onEvent(QuickActionUiEvent.OnCompanyChange(it)) },
                         placeholder = "Company",
@@ -1703,7 +1787,7 @@ private fun FloatingDetailPopover(
 
                 QuickCaptureDetailKey.CONTACT_INFO -> {
                     PopoverInputRow(
-                        icon = Icons.Rounded.Phone,
+                        icon = HelloIcons.Phone,
                         value = uiState.phone,
                         onValueChange = { onEvent(QuickActionUiEvent.OnPhoneChange(it)) },
                         placeholder = "Phone number",
@@ -1722,7 +1806,7 @@ private fun FloatingDetailPopover(
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
                     )
                     PopoverInputRow(
-                        icon = Icons.Rounded.Edit,
+                        icon = HelloIcons.Edit2,
                         value = uiState.email,
                         onValueChange = { onEvent(QuickActionUiEvent.OnEmailChange(it)) },
                         placeholder = "Email address",
@@ -1734,7 +1818,7 @@ private fun FloatingDetailPopover(
 
                 QuickCaptureDetailKey.BIRTHDAY -> {
                     FloatingPopoverOptionRow(
-                        icon = Icons.Rounded.Cake,
+                        icon = HelloIcons.Gift,
                         label = uiState.birthday?.format(FULL_DATE_FORMATTER) ?: "Pick birthday…",
                         meta = "Calendar",
                         isSelected = uiState.birthday != null,
@@ -1744,7 +1828,7 @@ private fun FloatingDetailPopover(
 
                 QuickCaptureDetailKey.CUSTOM -> {
                     PopoverInputRow(
-                        icon = Icons.Rounded.Tune,
+                        icon = HelloIcons.Sliders,
                         value = uiState.customPropertyKey,
                         onValueChange = { onEvent(QuickActionUiEvent.OnCustomPropertyKeyChange(it)) },
                         placeholder = "Field label"
@@ -1755,7 +1839,7 @@ private fun FloatingDetailPopover(
                     )
                     val canAddCustom = uiState.customPropertyKey.isNotBlank() && uiState.customPropertyValue.isNotBlank()
                     PopoverInputRow(
-                        icon = Icons.Rounded.Edit,
+                        icon = HelloIcons.Edit2,
                         value = uiState.customPropertyValue,
                         onValueChange = { onEvent(QuickActionUiEvent.OnCustomPropertyValueChange(it)) },
                         placeholder = "Field value",
@@ -1770,15 +1854,16 @@ private fun FloatingDetailPopover(
                     )
                     if (uiState.customProperties.isNotEmpty()) {
                         FlowRow(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(TagPillDefaults.PillSpacing),
+                            verticalArrangement = Arrangement.spacedBy(TagPillDefaults.PillSpacing)
                         ) {
                             uiState.customProperties.forEach { (k, v) ->
                                 MinimalSelectableChip(
                                     label = "$k: $v ×",
                                     selected = true,
-                                    onClick = { onEvent(QuickActionUiEvent.OnRemoveCustomProperty(k)) }
+                                    onClick = { onEvent(QuickActionUiEvent.OnRemoveCustomProperty(k)) },
+                                    enforceMinTouchTarget = false
                                 )
                             }
                         }
@@ -1848,7 +1933,7 @@ private fun PopoverInputRow(
         if (actionLabel != null) {
             Text(
                 text = actionLabel,
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier
                     .clip(CircleShape)
@@ -1893,7 +1978,7 @@ private fun FloatingPopoverOptionRow(
             Text(
                 text = label,
                 style = MaterialTheme.typography.bodyMedium.copy(
-                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                    fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Medium
                 ),
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
@@ -1955,14 +2040,14 @@ private fun CompactTrayInput(
 }
 
 private fun detailIconFor(key: QuickCaptureDetailKey): ImageVector = when (key) {
-    QuickCaptureDetailKey.LOCATION -> Icons.Rounded.Place
-    QuickCaptureDetailKey.TIME -> Icons.Rounded.Schedule
-    QuickCaptureDetailKey.TAGS -> Icons.Rounded.Edit
-    QuickCaptureDetailKey.REMINDER -> Icons.Rounded.Notifications
-    QuickCaptureDetailKey.OCCUPATION -> Icons.Rounded.Work
-    QuickCaptureDetailKey.CONTACT_INFO -> Icons.Rounded.Phone
-    QuickCaptureDetailKey.BIRTHDAY -> Icons.Rounded.Cake
-    QuickCaptureDetailKey.CUSTOM -> Icons.Rounded.Tune
+    QuickCaptureDetailKey.LOCATION -> HelloIcons.MapPin
+    QuickCaptureDetailKey.TIME -> HelloIcons.Clock
+    QuickCaptureDetailKey.TAGS -> HelloIcons.Edit2
+    QuickCaptureDetailKey.REMINDER -> HelloIcons.Bell
+    QuickCaptureDetailKey.OCCUPATION -> HelloIcons.Briefcase
+    QuickCaptureDetailKey.CONTACT_INFO -> HelloIcons.Phone
+    QuickCaptureDetailKey.BIRTHDAY -> HelloIcons.Gift
+    QuickCaptureDetailKey.CUSTOM -> HelloIcons.Sliders
 }
 
 private fun isDetailPopulated(

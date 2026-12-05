@@ -131,7 +131,7 @@ fun SettingsPreferencesScreen(
         },
         topBar = {
             PixelStyleTopBar(
-                title = "Notifications & Schedule",
+                title = "Reminders & Notifications",
                 onNavigateBack = onNavigateBack,
                 modifier = Modifier.padding(
                     top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -155,7 +155,7 @@ fun SettingsPreferencesScreen(
                 SettingsSubsection(title = "Reminder Delivery Time") {
                     SettingsItem(
                         title = "Default Reminder Time",
-                        subtitle = "Used for date-only reminders and Check-in Digest",
+                        subtitle = "Used for date-only reminders and Check-in Summary",
                         shape = shapeFor(0, 1),
                         leadingIcon = {
                             Icon(HelloIcons.Clock, null, tint = MaterialTheme.colorScheme.primary)
@@ -231,11 +231,11 @@ fun SettingsPreferencesScreen(
                     )
 
                     SettingsItem(
-                        title = "Check-in Digest Channel",
+                        title = "Check-in Summary Alerts",
                         subtitle = if (digestDeliverable) {
-                            "Enabled for quiet-contact digest notifications"
+                            "Enabled for periodic check-in summaries"
                         } else {
-                            "Turned off in Android settings. Tap to manage channel."
+                            "Turned off in Android settings. Tap to manage alerts."
                         },
                         shape = shapeFor(1, itemCount),
                         leadingIcon = {
@@ -270,7 +270,7 @@ fun SettingsPreferencesScreen(
                             subtitle = if (exactAlarmsGranted) {
                                 "Granted: reminders fire at the exact minute"
                             } else {
-                                "Optional: standard Doze-safe delivery fires within minutes"
+                                "Optional: standard delivery fires within a few minutes"
                             },
                             shape = shapeFor(2, itemCount),
                             leadingIcon = {
@@ -299,7 +299,7 @@ fun SettingsPreferencesScreen(
                 val digestOptions = CheckInDigestFrequency.entries
                 val showWeekdayRow = uiState.checkInDigestFrequency != CheckInDigestFrequency.OFF
                 val totalItems = digestOptions.size + if (showWeekdayRow) 1 else 0
-                SettingsSubsection(title = "Check-in Digest") {
+                SettingsSubsection(title = "Check-in Summary") {
                     digestOptions.forEachIndexed { index, option ->
                         SelectableSettingItem(
                             title = option.title,
@@ -326,7 +326,7 @@ fun SettingsPreferencesScreen(
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text(
-                                    text = "Preferred Digest Day",
+                                    text = "Summary Day",
                                     style = MaterialTheme.typography.titleMedium,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
@@ -351,10 +351,10 @@ fun SettingsPreferencesScreen(
             }
 
             item {
-                SettingsSubsection(title = "Organic Reconnects") {
+                SettingsSubsection(title = "Stay in Touch") {
                     SwitchSettingItem(
-                        title = "Serendipity Prompts",
-                        subtitle = "Surface gentle, low-pressure suggestions of quiet contacts on Home",
+                        title = "Say Hi Suggestions",
+                        subtitle = "Show gentle suggestions on Home for people you haven't seen in a while",
                         checked = uiState.serendipityPromptsEnabled,
                         onCheckedChange = { onEvent(SettingsUiEvent.OnToggleSerendipityPrompts(it)) },
                         shape = shapeFor(0, 1)

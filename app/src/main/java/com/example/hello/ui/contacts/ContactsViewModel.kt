@@ -415,12 +415,22 @@ class ContactsViewModel(
                         .groupBy { it.name.firstOrNull()?.uppercase() ?: "#" }
                 }
                 ContactSortMode.RECENTLY_ENCOUNTERED -> {
-                    filtered.groupBy { contact ->
-                        val text = contact.lastEncounterText ?: "Earlier"
-                        when {
-                            text.contains("today", ignoreCase = true) || text.contains("yesterday", ignoreCase = true) -> "Recently Met"
-                            text.contains("days", ignoreCase = true) || text.contains("Sunday", ignoreCase = true) -> "This Month"
-                            else -> "Earlier"
+                    val bucketOrder = listOf("Recently Met", "This Month", "Earlier")
+                    val rawBuckets = filtered
+                        .sortedByDescending { it.updatedAt }
+                        .groupBy { contact ->
+                            val text = contact.lastEncounterText ?: "Earlier"
+                            when {
+                                text.contains("today", ignoreCase = true) ||
+                                    text.contains("yesterday", ignoreCase = true) -> "Recently Met"
+                                text.contains("days", ignoreCase = true) ||
+                                    text.contains("Sunday", ignoreCase = true) -> "This Month"
+                                else -> "Earlier"
+                            }
+                        }
+                    buildMap {
+                        bucketOrder.forEach { key ->
+                            rawBuckets[key]?.takeIf { it.isNotEmpty() }?.let { put(key, it) }
                         }
                     }
                 }

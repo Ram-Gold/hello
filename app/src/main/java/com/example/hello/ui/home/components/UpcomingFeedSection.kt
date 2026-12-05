@@ -8,8 +8,9 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,21 +27,14 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Cake
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Notifications
-import androidx.compose.material.icons.rounded.Snooze
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,8 +47,12 @@ import androidx.compose.ui.unit.sp
 import com.example.hello.domain.model.HelloIconKey
 import com.example.hello.domain.model.UpcomingAlert
 import com.example.hello.ui.components.CustomizableIcon
+import com.example.hello.ui.components.tactilePressScale
 import com.example.hello.ui.haptics.LocalHelloHaptics
 import com.example.hello.ui.haptics.SemanticHapticType
+import com.example.hello.ui.theme.LocalIsDarkTheme
+import com.example.hello.ui.theme.UpcomingAlertBadgeTokens
+import com.example.hello.ui.components.HelloIcons
 
 @Composable
 fun UpcomingFeedSection(
@@ -89,7 +87,7 @@ fun UpcomingFeedSection(
                 Text(
                     text = "Reminders",
                     style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.SemiBold,
                         letterSpacing = 0.5.sp
                     ),
                     color = MaterialTheme.colorScheme.onSurface
@@ -98,12 +96,12 @@ fun UpcomingFeedSection(
 
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = if (alerts.isNotEmpty()) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
+                color = if (alerts.isNotEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
             ) {
                 Text(
                     text = "${alerts.size}",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = if (alerts.isNotEmpty()) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                    color = if (alerts.isNotEmpty()) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                 )
             }
@@ -160,36 +158,60 @@ fun UpcomingAlertCard(
     onOpenContact: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val badgeTokens = UpcomingAlertBadgeTokens.forTheme(LocalIsDarkTheme.current)
     val config = when (alert) {
-        is UpcomingAlert.BirthdayAlert -> AlertVisualConfig(
-            icon = Icons.Rounded.Cake,
-            iconContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-            iconContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-            badgeText = alert.dateText.ifBlank { "Birthday" },
-            descriptionText = "Wish them well on their birthday"
-        )
+        is UpcomingAlert.BirthdayAlert -> {
+            val bdayDesc = when {
+                alert.turningAge != null && alert.note.isNotBlank() -> "Turning ${alert.turningAge} · ${alert.note}"
+                alert.turningAge != null -> "Turning ${alert.turningAge}"
+                alert.note.isNotBlank() -> alert.note
+                else -> "Wish them well on their birthday"
+            }
+            AlertVisualConfig(
+                icon = HelloIcons.Gift,
+                iconContainerColor = badgeTokens.birthdayContainer,
+                iconContentColor = badgeTokens.birthdayContent,
+                badgeText = alert.dateText.ifBlank { "Birthday" },
+                descriptionText = bdayDesc
+            )
+        }
         is UpcomingAlert.FollowUpReminder -> AlertVisualConfig(
-            icon = Icons.Rounded.Notifications,
-            iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
-            iconContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            icon = HelloIcons.Bell,
+            iconContainerColor = badgeTokens.followUpContainer,
+            iconContentColor = badgeTokens.followUpContent,
             badgeText = alert.dueText.uppercase(),
             descriptionText = alert.taskDescription
         )
         is UpcomingAlert.SerendipityPrompt -> AlertVisualConfig(
-            icon = Icons.Rounded.AutoAwesome,
-            iconContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
-            iconContentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+            icon = HelloIcons.Zap,
+            iconContainerColor = badgeTokens.serendipityContainer,
+            iconContentColor = badgeTokens.serendipityContent,
             badgeText = "Say hi",
             descriptionText = alert.contextText
         )
     }
 
+    val targetContactId = when (alert) {
+        is UpcomingAlert.BirthdayAlert -> alert.contactId
+        is UpcomingAlert.FollowUpReminder -> alert.contactId
+        is UpcomingAlert.SerendipityPrompt -> alert.contactId
+    }
+    val cardShape = RoundedCornerShape(24.dp)
+
     Surface(
-        shape = RoundedCornerShape(20.dp),
+        shape = cardShape,
         color = MaterialTheme.colorScheme.surfaceContainer,
         modifier = modifier
             .width(260.dp)
             .height(156.dp)
+            .clip(cardShape)
+            .then(
+                if (targetContactId.isNotBlank()) {
+                    Modifier.clickable { onOpenContact(targetContactId) }
+                } else {
+                    Modifier
+                }
+            )
     ) {
         Column(
             modifier = Modifier
@@ -224,7 +246,7 @@ fun UpcomingAlertCard(
                     Text(
                         text = alert.contactName,
                         style = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.SemiBold,
                             fontSize = 15.sp
                         ),
                         color = MaterialTheme.colorScheme.onSurface,
@@ -265,77 +287,115 @@ fun UpcomingAlertCard(
 
             when (alert) {
                 is UpcomingAlert.BirthdayAlert -> {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        FilledTonalButton(
-                            onClick = onDone,
-                            shape = RoundedCornerShape(12.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
-                            colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                        ) {
-                            Text(
-                                text = "Sent Wish",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
-                }
-
-                is UpcomingAlert.FollowUpReminder -> {
+                    val snoozeInteraction = remember { MutableInteractionSource() }
+                    val wishInteraction = remember { MutableInteractionSource() }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        OutlinedButton(
+                        FilledTonalButton(
                             onClick = onSnooze,
+                            interactionSource = snoozeInteraction,
                             shape = RoundedCornerShape(12.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                contentColor = MaterialTheme.colorScheme.onSurface
+                            ),
+                            modifier = Modifier.tactilePressScale(snoozeInteraction)
                         ) {
-                            Icon(Icons.Rounded.Snooze, null, modifier = Modifier.size(13.dp))
+                            Icon(HelloIcons.Clock, null, modifier = Modifier.size(13.dp))
                             Spacer(Modifier.width(4.dp))
                             Text("Snooze", style = MaterialTheme.typography.labelSmall)
                         }
 
                         FilledTonalButton(
                             onClick = onDone,
+                            interactionSource = wishInteraction,
                             shape = RoundedCornerShape(12.dp),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
                             colors = ButtonDefaults.filledTonalButtonColors(
                                 containerColor = MaterialTheme.colorScheme.primary,
                                 contentColor = MaterialTheme.colorScheme.onPrimary
-                            )
+                            ),
+                            modifier = Modifier.tactilePressScale(wishInteraction)
                         ) {
-                            Icon(Icons.Rounded.Check, null, modifier = Modifier.size(13.dp))
+                            Icon(HelloIcons.Check, null, modifier = Modifier.size(13.dp))
                             Spacer(Modifier.width(4.dp))
                             Text(
                                 text = "Done",
                                 style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+                }
+
+                is UpcomingAlert.FollowUpReminder -> {
+                    val snoozeInteraction = remember { MutableInteractionSource() }
+                    val doneInteraction = remember { MutableInteractionSource() }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        FilledTonalButton(
+                            onClick = onSnooze,
+                            interactionSource = snoozeInteraction,
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                contentColor = MaterialTheme.colorScheme.onSurface
+                            ),
+                            modifier = Modifier.tactilePressScale(snoozeInteraction)
+                        ) {
+                            Icon(HelloIcons.Clock, null, modifier = Modifier.size(13.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Snooze", style = MaterialTheme.typography.labelSmall)
+                        }
+
+                        FilledTonalButton(
+                            onClick = onDone,
+                            interactionSource = doneInteraction,
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary
+                            ),
+                            modifier = Modifier.tactilePressScale(doneInteraction)
+                        ) {
+                            Icon(HelloIcons.Check, null, modifier = Modifier.size(13.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = "Done",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Medium
                             )
                         }
                     }
                 }
 
                 is UpcomingAlert.SerendipityPrompt -> {
+                    val skipInteraction = remember { MutableInteractionSource() }
+                    val viewInteraction = remember { MutableInteractionSource() }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        OutlinedButton(
+                        FilledTonalButton(
                             onClick = onSnooze,
+                            interactionSource = skipInteraction,
                             shape = RoundedCornerShape(12.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                            ),
+                            modifier = Modifier.tactilePressScale(skipInteraction)
                         ) {
                             Text("Skip", style = MaterialTheme.typography.labelSmall)
                         }
@@ -348,17 +408,19 @@ fun UpcomingAlertCard(
                                     onDone()
                                 }
                             },
+                            interactionSource = viewInteraction,
                             shape = RoundedCornerShape(12.dp),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
                             colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-                            )
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                contentColor = MaterialTheme.colorScheme.onSurface
+                            ),
+                            modifier = Modifier.tactilePressScale(viewInteraction)
                         ) {
                             Text(
                                 text = "View",
                                 style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.Medium
                             )
                         }
                     }
@@ -391,11 +453,11 @@ fun UpcomingEmptyState(
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = "All caught up! Take a breather",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "No pending follow-ups or alerts for the next 14 days.",
+                    text = "No upcoming reminders for the next 14 days.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

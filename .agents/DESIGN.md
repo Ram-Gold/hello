@@ -218,9 +218,8 @@ val DesignColorScheme = lightColorScheme(
 ## 4. Icon Rules
 
 - **Icon Set:** Feather Icons exclusively.
-- **Android Integration:** Store Feather SVG icons as Android Vector Drawables under `res/drawable/ic_feather_<name>.xml`.
-- **Alternative:** Feather Compose icons via `painterResource(R.drawable.ic_feather_*)` or Compose Vector Asset.
-- **Prohibition:** Do NOT mix in Material Symbols, Heroicons, or Lucide icons with mismatched stroke weights.
+- **Android Integration:** Use the canonical Feather Compose vector library `HelloIcons` (`app/src/main/java/com/example/hello/ui/components/HelloIcons.kt`, 24x24 viewport, 2dp round-cap/round-join strokes) or `res/drawable/ic_feather_<name>.xml` drawables.
+- **Prohibition:** Do NOT mix in Material Icons (`androidx.compose.material.icons.*`), Material Symbols, Heroicons, or Lucide icons with mismatched stroke weights.
 - **Size Scale (Compose `Modifier.size`):**
   - Inline / Trailing icons: `16.dp`
   - Standard UI / Button / Input icons: `20.dp`

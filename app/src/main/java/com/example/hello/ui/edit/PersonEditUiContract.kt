@@ -11,6 +11,7 @@ data class PersonEditUiState(
     val role: String = "",
     val company: String = "",
     val birthday: LocalDate? = null,
+    val birthdayReminderEnabled: Boolean = true,
     val phone: String = "",
     val phoneError: String? = null,
     val email: String = "",
@@ -42,6 +43,7 @@ sealed interface PersonEditUiEvent {
     data class OnRoleChange(val role: String) : PersonEditUiEvent
     data class OnCompanyChange(val company: String) : PersonEditUiEvent
     data class OnBirthdayChange(val birthday: LocalDate?) : PersonEditUiEvent
+    data class OnBirthdayReminderEnabledChange(val enabled: Boolean) : PersonEditUiEvent
     data class OnPhoneChange(val phone: String) : PersonEditUiEvent
     data class OnEmailChange(val email: String) : PersonEditUiEvent
     data class OnNotesChange(val notes: String) : PersonEditUiEvent

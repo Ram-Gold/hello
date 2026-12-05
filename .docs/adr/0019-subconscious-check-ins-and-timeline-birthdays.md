@@ -1,7 +1,7 @@
 # 0019. Zero-Config Subconscious Check-Ins and Set-in-Stone Timeline Birthdays
 
 Date: 2026-11-06
-Status: Accepted
+Status: Partially superseded by ADR-0043 (30-day timeline birthday reveal horizon and unified Birthday Reminders)
 
 ## Context
 

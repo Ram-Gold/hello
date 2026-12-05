@@ -36,13 +36,17 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -50,13 +54,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Archive
-import androidx.compose.material.icons.rounded.Clear
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.FilterList
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -120,9 +117,11 @@ import com.example.hello.ui.navigation.ScrubbablePredictiveBackHandler
 import com.example.hello.ui.navigation.predictiveSelectionTrayExit
 import com.example.hello.ui.settings.shapeFor
 import com.example.hello.ui.theme.ContactExitMotionTokens
+import com.example.hello.ui.theme.MotionTokens
 import com.example.hello.ui.theme.HelloTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import com.example.hello.ui.components.HelloIcons
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -179,19 +178,25 @@ fun ContactsScreen(
     ) {
         Column(
             modifier = Modifier
+                .align(Alignment.TopCenter)
+                .widthIn(max = 680.dp)
                 .fillMaxSize()
                 .padding(
-                    top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() / 2
+                    top = WindowInsets.statusBars
+                        .union(WindowInsets.displayCutout)
+                        .asPaddingValues()
+                        .calculateTopPadding() + 12.dp
                 )
         ) {
-            val headerAnimMs = if (isReducedMotion) 0 else 220
+            val headerEnterMs = if (isReducedMotion) 0 else 180
+            val headerExitMs = if (isReducedMotion) 0 else 130
 
             // 1. Fixed-height Top Title Row (People <-> N selected)
             AnimatedContent(
                 targetState = uiState.isSelectionMode,
                 transitionSpec = {
-                    fadeIn(tween(headerAnimMs, easing = FastOutSlowInEasing)) togetherWith
-                        fadeOut(tween(headerAnimMs, easing = FastOutSlowInEasing)) using
+                    fadeIn(tween(headerEnterMs, easing = MotionTokens.StrongEaseOut)) togetherWith
+                        fadeOut(tween(headerExitMs, easing = MotionTokens.StrongEaseOut)) using
                         SizeTransform(clip = false)
                 },
                 label = "ContactsHeaderTransition"
@@ -200,39 +205,39 @@ fun ContactsScreen(
                     ContactsSelectionHeader(
                         selectedCount = uiState.selectedContactIds.size,
                         onClearSelection = { onEvent(ContactsUiEvent.OnClearSelection) },
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
                     )
                 } else {
                     ContactsTitleHeader(
                         totalCount = uiState.totalCount,
                         terminology = terminology,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
                     )
                 }
             }
 
-            // 2. Search Bar & Smart #tag Filter Pills animated as one synchronized unit
+            // 2. Search Bar & Smart Tag Filter Pills animated as one synchronized unit
             val activeTagFilters = uiState.selectedTags
             val activeTagFilter = activeTagFilters.joinToString(", ").ifBlank { null }
             AnimatedVisibility(
                 visible = !uiState.isSelectionMode,
                 enter = expandVertically(
-                    animationSpec = tween(headerAnimMs, easing = FastOutSlowInEasing),
+                    animationSpec = tween(headerEnterMs, easing = MotionTokens.StrongEaseOut),
                     expandFrom = Alignment.Top
                 ) + slideInVertically(
-                    animationSpec = tween(headerAnimMs, easing = FastOutSlowInEasing),
+                    animationSpec = tween(headerEnterMs, easing = MotionTokens.StrongEaseOut),
                     initialOffsetY = { -it / 4 }
                 ) + fadeIn(
-                    animationSpec = tween(headerAnimMs, easing = FastOutSlowInEasing)
+                    animationSpec = tween(headerEnterMs, easing = MotionTokens.StrongEaseOut)
                 ),
                 exit = shrinkVertically(
-                    animationSpec = tween(headerAnimMs, easing = FastOutSlowInEasing),
+                    animationSpec = tween(headerExitMs, easing = MotionTokens.StrongEaseOut),
                     shrinkTowards = Alignment.Top
                 ) + slideOutVertically(
-                    animationSpec = tween(headerAnimMs, easing = FastOutSlowInEasing),
+                    animationSpec = tween(headerExitMs, easing = MotionTokens.StrongEaseOut),
                     targetOffsetY = { -it / 4 }
                 ) + fadeOut(
-                    animationSpec = tween(headerAnimMs, easing = FastOutSlowInEasing)
+                    animationSpec = tween(headerExitMs, easing = MotionTokens.StrongEaseOut)
                 ),
                 label = "ContactsSearchAndFiltersTransition"
             ) {
@@ -242,7 +247,7 @@ fun ContactsScreen(
                         onQueryChange = { onEvent(ContactsUiEvent.OnSearchQueryChange(it)) },
                         onClear = { onEvent(ContactsUiEvent.OnClearSearch) },
                         terminology = terminology,
-                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 10.dp)
+                        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 10.dp)
                     )
                     ContactsFilterBar(
                         selectedTags = activeTagFilters,
@@ -259,13 +264,14 @@ fun ContactsScreen(
             // Scroll-Driven Archive Reveal Header (Pull-to-action)
             PullToActionArchiveHeader(state = pullToActionState)
 
+            val navBarBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             // 3. Contacts List View or Empty State (always hosted in LazyColumn so pull-to-archive stays active)
             LazyColumn(
                 state = listState,
                 modifier = Modifier
                     .fillMaxSize()
                     .nestedScroll(pullNestedScrollConnection),
-                contentPadding = PaddingValues(bottom = 120.dp),
+                contentPadding = PaddingValues(bottom = 120.dp + navBarBottomInset),
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 if (uiState.contacts.isEmpty()) {
@@ -285,7 +291,7 @@ fun ContactsScreen(
                             onOpenArchive = onNavigateToArchivedContacts,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 32.dp)
+                                .padding(horizontal = 20.dp, vertical = 32.dp)
                         )
                     }
                 } else {
@@ -346,7 +352,7 @@ fun ContactsScreen(
                                         haptics.perform(SemanticHapticType.EDIT_ENTRY)
                                         onEvent(ContactsUiEvent.OnContactLongClick(contact.id))
                                     },
-                                    modifier = Modifier.padding(horizontal = 16.dp)
+                                    modifier = Modifier.padding(horizontal = 20.dp)
                                 )
                             }
                         }
@@ -358,8 +364,8 @@ fun ContactsScreen(
         // Floating Action Tray on the right edge
         AnimatedVisibility(
             visible = uiState.isSelectionMode,
-            enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
-            exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut(),
+            enter = com.example.hello.ui.components.selectionTrayEnterTransition(isReducedMotion),
+            exit = com.example.hello.ui.components.selectionTrayExitTransition(isReducedMotion),
             modifier = Modifier
                 .align(Alignment.CenterEnd)
                 .padding(end = 16.dp)
@@ -391,7 +397,7 @@ fun ContactsScreen(
                     Text(
                         text = "Archive $count contact${if (count > 1) "s" else ""}?",
                         style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.SemiBold
                     )
                 },
                 text = {
@@ -440,12 +446,12 @@ fun ContactsScreen(
                     Text(
                         text = "Delete $count contact${if (count > 1) "s" else ""}?",
                         style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.SemiBold
                     )
                 },
                 text = {
                     Text(
-                        text = "All notes, encounters, and reminders associated with these contacts will be permanently removed.",
+                        text = "All notes, memories, and reminders associated with these contacts will be permanently removed.",
                         style = MaterialTheme.typography.bodyMedium
                     )
                 },
@@ -502,7 +508,7 @@ private fun ContactsSelectionHeader(
         Text(
             text = "$selectedCount selected",
             style = MaterialTheme.typography.headlineMedium,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f)
         )
@@ -514,10 +520,10 @@ private fun ContactsSelectionHeader(
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                 contentColor = MaterialTheme.colorScheme.onSurface
             ),
-            modifier = Modifier.size(44.dp)
+            modifier = Modifier.size(48.dp)
         ) {
             Icon(
-                imageVector = Icons.Rounded.Close,
+                imageVector = HelloIcons.X,
                 contentDescription = "Cancel selection",
                 modifier = Modifier.size(20.dp)
             )
@@ -540,7 +546,7 @@ private fun ContactsTitleHeader(
         Text(
             text = terminology.pluralTitle,
             style = MaterialTheme.typography.headlineMedium,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f)
         )
@@ -580,7 +586,7 @@ private fun ContactsSearchBar(
         },
         leadingIcon = {
             Icon(
-                imageVector = Icons.Rounded.Search,
+                imageVector = HelloIcons.Search,
                 contentDescription = "Search",
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(20.dp)
@@ -594,7 +600,7 @@ private fun ContactsSearchBar(
             ) {
                 IconButton(onClick = onClear) {
                     Icon(
-                        imageVector = Icons.Rounded.Clear,
+                        imageVector = HelloIcons.X,
                         contentDescription = "Clear search",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(18.dp)
@@ -628,6 +634,15 @@ private fun ContactsFilterBar(
     modifier: Modifier = Modifier
 ) {
     val backgroundColor = MaterialTheme.colorScheme.background
+    val sortEdgeFadeBrush = remember(backgroundColor) {
+        Brush.horizontalGradient(
+            colorStops = arrayOf(
+                0f to Color.Transparent,
+                0.55f to backgroundColor.copy(alpha = 0.82f),
+                1f to backgroundColor
+            )
+        )
+    }
 
     Box(
         modifier = modifier.fillMaxWidth(),
@@ -636,7 +651,7 @@ private fun ContactsFilterBar(
         // Full-width horizontal scrolling Smart #tag Filter Pills
         LazyRow(
             modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(start = 16.dp, end = 120.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 108.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -681,40 +696,38 @@ private fun ContactsFilterBar(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.align(Alignment.CenterEnd)
         ) {
-            // Horizontal gradient fade scrim from transparent to background color
+            // Horizontal gradient fade scrim from transparent to background color (cached per backgroundColor, RAM-147)
             Box(
                 modifier = Modifier
-                    .width(32.dp)
-                    .height(36.dp)
-                    .background(
-                        Brush.horizontalGradient(
-                            colors = listOf(
-                                Color.Transparent,
-                                backgroundColor
-                            )
-                        )
-                    )
+                    .width(36.dp)
+                    .height(48.dp)
+                    .background(sortEdgeFadeBrush)
             )
 
-            // Solid container behind Sort Toggle (guarantees no scrolling chips bleed through)
+            // Solid container behind Sort Toggle (guarantees no scrolling chips bleed through, 48dp touch height)
             Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .background(backgroundColor)
-                    .padding(end = 16.dp)
+                    .padding(end = 20.dp)
+                    .height(48.dp)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) {
+                        val next = if (sortMode == ContactSortMode.ALPHABETICAL) {
+                            ContactSortMode.RECENTLY_ENCOUNTERED
+                        } else {
+                            ContactSortMode.ALPHABETICAL
+                        }
+                        onToggleSort(next)
+                    }
             ) {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     modifier = Modifier
                         .clip(RoundedCornerShape(14.dp))
-                        .clickable {
-                            val next = if (sortMode == ContactSortMode.ALPHABETICAL) {
-                                ContactSortMode.RECENTLY_ENCOUNTERED
-                            } else {
-                                ContactSortMode.ALPHABETICAL
-                            }
-                            onToggleSort(next)
-                        }
                         .animateContentSize()
                 ) {
                     Row(
@@ -723,14 +736,14 @@ private fun ContactsFilterBar(
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.FilterList,
+                            imageVector = HelloIcons.Filter,
                             contentDescription = "Sort",
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(14.dp)
                         )
                         Text(
                             text = sortMode.label,
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
                             color = MaterialTheme.colorScheme.onSurface
                         )
                     }
@@ -756,14 +769,14 @@ private fun ContactGroupHeader(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.SemiBold,
                         fontSize = 17.sp
                     ),
                     color = MaterialTheme.colorScheme.primary
@@ -853,7 +866,7 @@ fun ContactsEmptyState(
                     isAllArchived -> "All ${terminology.pluralTitle.lowercase()} are archived"
                     else -> terminology.emptyDirectoryTitle()
                 },
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.onSurface
             )
 
@@ -870,7 +883,7 @@ fun ContactsEmptyState(
                     isAllArchived ->
                         "Restore someone from your archive anytime, or add someone new."
                     else ->
-                        "Your directory is ready! Start adding ${terminology.pluralTitle.lowercase()}, tagging life spheres (friends, work), and logging encounters."
+                        "Your list is ready! Start adding ${terminology.pluralTitle.lowercase()}, organizing with tags, and saving memories."
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -903,14 +916,14 @@ fun ContactsEmptyState(
                             )
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Archive,
+                                imageVector = HelloIcons.Archive,
                                 contentDescription = null,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = "View Archive ($archivedCount)",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium)
                             )
                         }
                         TextButton(
@@ -935,7 +948,7 @@ fun ContactsEmptyState(
                     ) {
                         Text(
                             text = terminology.emptyDirectoryPrompt(),
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium)
                         )
                     }
                 }

@@ -325,11 +325,8 @@ fun FeatherIcon(
 }
 
 /**
- * Primary Button (.agents/design.md Component Rule A):
- * - Background: PalettePrimary (#121212)
- * - Text: Color.White (#FFFFFF)
- * - Shape: RoundedCornerShape(8.dp)
- * - Minimum touch target: 48.dp
+ * Primary Button (.agents/DESIGN.md):
+ * - Theme-aware primary CTA with 48dp minimum touch target and tactile 0.96f press scale.
  */
 @Composable
 fun DesignPrimaryButton(
@@ -338,18 +335,22 @@ fun DesignPrimaryButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
     Button(
         onClick = onClick,
         enabled = enabled,
-        shape = RoundedCornerShape(8.dp),
+        interactionSource = interactionSource,
+        shape = MaterialTheme.shapes.medium,
         colors = ButtonDefaults.buttonColors(
-            containerColor = PalettePrimary,
-            contentColor = Color.White,
-            disabledContainerColor = PaletteBorder,
-            disabledContentColor = PaletteForegroundMuted
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
         ),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
-        modifier = modifier.defaultMinSize(minHeight = 48.dp)
+        modifier = modifier
+            .defaultMinSize(minHeight = 48.dp)
+            .tactilePressScale(interactionSource, enabled = enabled)
     ) {
         Text(
             text = text,
@@ -359,11 +360,9 @@ fun DesignPrimaryButton(
 }
 
 /**
- * Surface Card (.agents/design.md Component Rule B):
- * - Surface: PaletteBackground (#FFFFFF)
- * - Border: 1.dp solid PaletteBorder (#E2E8F0)
- * - Padding: 16.dp to 24.dp (default 20.dp)
- * - Shape: RoundedCornerShape(8.dp)
+ * Borderless Material 3 Expressive Surface Card (.agents/DESIGN.md + ADR-0038):
+ * - Surface: MaterialTheme.colorScheme.surfaceContainer (0dp border)
+ * - Shape: MaterialTheme.shapes.large (24.dp)
  */
 @Composable
 fun DesignCard(
@@ -373,9 +372,8 @@ fun DesignCard(
 ) {
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(8.dp),
-        color = PaletteBackground,
-        border = BorderStroke(1.dp, PaletteBorder)
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainer
     ) {
         Column(
             modifier = Modifier.padding(contentPadding),
@@ -385,11 +383,8 @@ fun DesignCard(
 }
 
 /**
- * Text Input / Field (.agents/design.md Component Rule C):
- * - Border: 1.dp solid PaletteBorder (#E2E8F0)
- * - Text: PaletteForeground (#161616)
- * - Placeholder: PaletteForegroundMuted (#3A3A3A)
- * - Shape: RoundedCornerShape(8.dp)
+ * Text Input / Field (.agents/DESIGN.md):
+ * - Theme-aware colors supporting both Light and Dark modes cleanly.
  */
 @Composable
 fun DesignTextField(
@@ -405,29 +400,27 @@ fun DesignTextField(
         placeholder = {
             Text(
                 text = placeholder,
-                color = PaletteForegroundMuted,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyLarge
             )
         },
-        textStyle = MaterialTheme.typography.bodyLarge.copy(color = PaletteForeground),
-        shape = RoundedCornerShape(8.dp),
+        textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+        shape = MaterialTheme.shapes.medium,
         singleLine = singleLine,
         colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = PalettePrimary,
-            unfocusedBorderColor = PaletteBorder,
-            focusedContainerColor = PaletteBackground,
-            unfocusedContainerColor = PaletteBackground,
-            cursorColor = PalettePrimary
+            focusedBorderColor = MaterialTheme.colorScheme.primary,
+            unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+            focusedContainerColor = MaterialTheme.colorScheme.surface,
+            unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+            cursorColor = MaterialTheme.colorScheme.primary
         ),
         modifier = modifier.fillMaxWidth()
     )
 }
 
 /**
- * Text Link (.agents/design.md Component Rule D):
- * - Primary color (#121212)
- * - Pressed ripple: PaletteAccent (#404040)
- * - No underline by default
+ * Text Link (.agents/DESIGN.md):
+ * - Theme-aware primary color, no underline by default.
  */
 @Composable
 fun DesignTextLink(
@@ -438,27 +431,26 @@ fun DesignTextLink(
     Text(
         text = text,
         style = MaterialTheme.typography.bodyLarge.copy(
-            color = PalettePrimary,
+            color = MaterialTheme.colorScheme.primary,
             fontWeight = FontWeight.Medium
         ),
         modifier = modifier.clickable(
             interactionSource = remember { MutableInteractionSource() },
-            indication = ripple(color = PaletteAccent),
+            indication = ripple(color = MaterialTheme.colorScheme.secondary),
             onClick = onClick
         )
     )
 }
 
 /**
- * Divider (.agents/design.md Divider Rule):
- * - Color: PaletteBorder (#E2E8F0)
- * - Thickness: 1.dp
+ * Divider (.agents/DESIGN.md):
+ * - Theme-aware outlineVariant, 1.dp thickness.
  */
 @Composable
 fun DesignDivider(modifier: Modifier = Modifier) {
     HorizontalDivider(
         modifier = modifier,
         thickness = 1.dp,
-        color = PaletteBorder
+        color = MaterialTheme.colorScheme.outlineVariant
     )
 }

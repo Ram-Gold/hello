@@ -62,7 +62,7 @@ fun DetailCollapsingHeader(
         Text(
             text = name,
             style = MaterialTheme.typography.headlineMedium.copy(
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.SemiBold,
                 fontSize = 24.sp
             ),
             color = MaterialTheme.colorScheme.onSurface

@@ -1,12 +1,5 @@
 package com.example.hello.ui.home.components
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.People
-import androidx.compose.material.icons.outlined.CalendarMonth
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.People
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.surfaceColorAtElevation
 import androidx.compose.ui.graphics.Color
@@ -14,6 +7,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import com.example.hello.domain.model.HomeNavTab
 import com.example.hello.ui.theme.MotionTokens
+import com.example.hello.ui.components.HelloIcons
 
 object DockMotionConfig {
     // Snappy critically-damped spring stiffness (500f) produces a visibly smooth, tactile spring glide across tabs
@@ -31,7 +25,11 @@ object DockMotionConfig {
     const val DOCK_HEIGHT_DP = 60
     const val DOCK_FAB_SIZE_DP = 60
     const val DOCK_FAB_GAP_DP = 14
-    const val DOCK_FAB_CORNER_RADIUS_DP = 20
+    // Material 3 standard rounded-square FAB corner radius: 16dp on 60dp (~26.7% proportional ratio, ADR-0045)
+    const val DOCK_FAB_CORNER_RADIUS_DP = 16f
+    const val DOCK_FAB_REST_CORNER_FRACTION = DOCK_FAB_CORNER_RADIUS_DP / DOCK_FAB_SIZE_DP
+    const val DOCK_FAB_CIRCLE_CORNER_FRACTION = 0.5f
+    const val SPEED_DIAL_FAB_MORPH_DURATION_MS = 200
     const val SPEED_DIAL_SCRIM_ALPHA = 0.56f
     const val PROFILE_MORPH_MAX_BLUR_DP = 12
     const val PROFILE_MORPH_BLUR_MARGIN_DP = 18
@@ -39,7 +37,7 @@ object DockMotionConfig {
     const val PROFILE_MORPH_FAB_ICON_SIZE_DP = 28f
     const val PROFILE_MORPH_PILL_ICON_SIZE_DP = 22f
     const val PROFILE_MORPH_LABEL_SLIDE_DP = 20f
-    const val PROFILE_ENCOUNTER_PILL_LABEL = "Catching up?"
+    const val PROFILE_ENCOUNTER_PILL_LABEL = "Add Memory"
     const val PROFILE_REMINDER_PILL_LABEL = "Remind"
     const val PROFILE_REMINDER_SAVED_LABEL = "Saved"
     const val PROFILE_REMINDER_PILL_WIDTH_DP = 114f
@@ -65,14 +63,43 @@ object DockMotionConfig {
     const val DOCK_SHADOW_ELEVATION_DP = 12
     const val DOCK_PRESSED_SHADOW_ELEVATION_DP = 16
     const val PILL_VERTICAL_PADDING_DP = 4
+    // Concentric horizontal track inset matches vertical clearance around the 52dp inner pill (ADR-0044)
+    const val PILL_HORIZONTAL_INSET_DP = PILL_VERTICAL_PADDING_DP
     const val PILL_CONTENT_HORIZONTAL_PADDING_DP = 16
     const val TAB_ITEM_HORIZONTAL_PADDING_DP = 14
     const val DOCK_ITEMS_GAP_DP = 8
     const val HAS_DOCK_BORDER = false
 
+    // Selection pill subtle shadow and drag-to-switch spring physics tokens (RAM-121, ADR-0044)
+    const val PILL_REST_SHADOW_ELEVATION_DP = 2f
+    const val PILL_DRAG_SHADOW_ELEVATION_DP = 4f
+    const val PILL_DRAG_SCALE = 0.97f
+    const val TAB_PRESS_SCALE = 0.95f
+    const val TAB_PRESS_IN_DURATION_MS = 110
+    const val TAB_PRESS_RELEASE_DURATION_MS = 160
+    const val PILL_DRAG_FLICK_VELOCITY_DP_PER_SEC = 380f
+    const val PILL_DRAG_INACTIVE_PULL_DURATION_MS = 110
+    const val PILL_DRAG_CATCH_UP_THRESHOLD = 0.04f
+    const val DOCK_MOMENTUM_DECELERATION_RATE = 0.998f
+    const val DOCK_MOMENTUM_PROJECTION_SCALE = 0.28f
+    const val DOCK_VELOCITY_MAX_TABS_PER_SEC = 12f
+    const val DOCK_FAB_SQUIRCLE_SMOOTHING = 1.0f
+
+    // Tab label reveal & icon activation draw-phase easing tokens (Plan 004)
+    const val TAB_LABEL_ALPHA_START_WEIGHT = 0.25f
+    const val TAB_LABEL_REVEAL_SLIDE_DP = 6f
+    const val TAB_ICON_FILLED_ENTER_SCALE = 0.92f
+    const val TAB_ICON_OUTLINE_EXIT_SCALE = 0.96f
+
     // Warm tactile shadow tokens for light theme (natural diffuse single shadow, darker contrast)
     val WARM_SHADOW_AMBIENT = Color(0x802B1F14)
     val WARM_SHADOW_SPOT = Color(0xA6140D07)
+
+    // Very subtle neutral achromatic inner selection pill shadow colors (light & dark themes)
+    val PILL_SUBTLE_SHADOW_AMBIENT = Color(0x14000000)
+    val PILL_SUBTLE_SHADOW_SPOT = Color(0x24000000)
+    val PILL_SUBTLE_SHADOW_AMBIENT_DARK = Color(0x2E000000)
+    val PILL_SUBTLE_SHADOW_SPOT_DARK = Color(0x47000000)
 
     // Invariant 1:1 icon expansion footprint: 24dp square icon slot + 8dp spacer
     const val ICON_EXPANSION_WIDTH_DP = 32
@@ -130,15 +157,15 @@ object DockMotionConfig {
      */
     fun resolveTabIcon(tab: HomeNavTab, isSelected: Boolean): ImageVector = if (isSelected) {
         when (tab) {
-            HomeNavTab.HOME -> Icons.Filled.Home
-            HomeNavTab.PEOPLE -> Icons.Filled.People
-            HomeNavTab.TIMELINE -> Icons.Filled.CalendarMonth
+            HomeNavTab.HOME -> HelloIcons.HomeFilled
+            HomeNavTab.PEOPLE -> HelloIcons.UsersFilled
+            HomeNavTab.TIMELINE -> HelloIcons.CalendarFilled
         }
     } else {
         when (tab) {
-            HomeNavTab.HOME -> Icons.Outlined.Home
-            HomeNavTab.PEOPLE -> Icons.Outlined.People
-            HomeNavTab.TIMELINE -> Icons.Outlined.CalendarMonth
+            HomeNavTab.HOME -> HelloIcons.Home
+            HomeNavTab.PEOPLE -> HelloIcons.Users
+            HomeNavTab.TIMELINE -> HelloIcons.Calendar
         }
     }
 
@@ -257,25 +284,143 @@ object DockMotionConfig {
 
     /**
      * Resolves pre-configured, deterministic 3-tab dock dimensions (`Home` | `People` | `Timeline`)
-     * per relationship terminology (ADR-0014).
-     * Active tab expands to `activePillWidthDp` (icon + label), while the 2 inactive tabs use
-     * compact icon-only slots (`inactiveSlotWidthDp`), keeping total dock width and selection pill width 100% constant.
+     * using a single constant optical active pill width per terminology and locked `52dp` inactive slots
+     * (ADR-0015, ADR-0044). Outer dock width (`236dp` for People/Friends/Contacts; `262dp` for Connections),
+     * active pill width (`124dp` / `150dp`), and the companion `+` FAB position stay 100% fixed across
+     * every transition with >= 16.95dp per-side concentric padding and zero dead voids.
      */
     fun resolveThreeTabDockDimensions(label: String?): ThreeTabDockDimensions {
-        val activePill = when (label?.lowercase()) {
-            "connections" -> 132
-            "contacts" -> 116
-            "friends" -> 112
-            "people" -> 112
-            else -> 112
-        }
+        val activePill = if (label?.equals("connections", ignoreCase = true) == true) 150 else 124
         val inactiveSlot = 52
-        val dockWidth = activePill + (inactiveSlot * 2) + 10
+        val dockWidth = activePill + (inactiveSlot * 2) + (PILL_HORIZONTAL_INSET_DP * 2)
         return ThreeTabDockDimensions(
             dockWidthDp = dockWidth,
             activePillWidthDp = activePill,
-            inactiveSlotWidthDp = inactiveSlot
+            inactiveSlotWidthDp = inactiveSlot,
+            homePillWidthDp = activePill,
+            timelinePillWidthDp = activePill,
+            relationshipPillWidthDp = activePill
         )
+    }
+
+    /**
+     * Calculates constant-width selection pill bounds `(left, right)` across the static 3-tab dock
+     * track (`progress` in `0f..2f`). Because active pill width is constant (`124dp` / `150dp`) and
+     * inactive slots stay locked at `52dp`, `left = progress * 52dp` with zero pill width morphing.
+     */
+    fun calculateThreeTabOpticalPillBounds(
+        dimensions: ThreeTabDockDimensions,
+        progress: Float,
+        scale: Float = 1f,
+        @Suppress("UNUSED_PARAMETER") includeMiddleTab: Boolean = true
+    ): Pair<Float, Float> {
+        val p = progress.coerceIn(0f, 2f)
+        val inactivePx = dimensions.inactiveSlotWidthDp * scale
+        val widthPx = dimensions.activePillWidthDp * scale
+        val left = p * inactivePx
+        return left to (left + widthPx)
+    }
+
+    /**
+     * Calculates the 3 tightly hugged tab slot widths `(slot0Width, slot1Width, slot2Width)` at any
+     * continuous [progress] in `0f..2f`. The sum equals `dimensions.innerTrackWidthDp * scale`
+     * identically at every frame, inactive slots stay `52dp`, and when [includeMiddleTab] is false
+     * (direct `Home <-> Timeline` tap) the middle slot stays locked at `52dp` without pulsing wide.
+     */
+    fun calculateThreeTabOpticalSlotWidths(
+        dimensions: ThreeTabDockDimensions,
+        progress: Float,
+        scale: Float = 1f,
+        includeMiddleTab: Boolean = true
+    ): Triple<Float, Float, Float> {
+        val p = progress.coerceIn(0f, 2f)
+        val inactive = dimensions.inactiveSlotWidthDp * scale
+        val delta = (dimensions.activePillWidthDp - dimensions.inactiveSlotWidthDp) * scale
+
+        if (!includeMiddleTab) {
+            val t = p / 2f
+            return Triple(
+                inactive + delta * (1f - t),
+                inactive,
+                inactive + delta * t
+            )
+        }
+
+        val w0 = if (p <= 1f) 1f - p else 0f
+        val w1 = if (p <= 1f) p else 2f - p
+        val w2 = if (p <= 1f) 0f else p - 1f
+        return Triple(
+            inactive + delta * w0,
+            inactive + delta * w1,
+            inactive + delta * w2
+        )
+    }
+
+    /**
+     * Average horizontal center-to-center distance between adjacent tabs for velocity normalization.
+     * In the constant-pill dock (`left = progress * inactiveSlot`), one tab hop equals `inactiveSlotWidth`.
+     */
+    fun calculateAverageTabTravelDistance(
+        dimensions: ThreeTabDockDimensions,
+        scale: Float = 1f
+    ): Float = (dimensions.inactiveSlotWidthDp * scale).coerceAtLeast(1f)
+
+    /**
+     * Converts a desired selection pill center X coordinate inside the static track into
+     * clamped progress `0f..2f`.
+     */
+    fun calculateDragProgressFromCenter(
+        centerX: Float,
+        dimensions: ThreeTabDockDimensions,
+        scale: Float = 1f
+    ): Float {
+        val c0 = (dimensions.activePillWidthDp * scale) / 2f
+        val step = (dimensions.inactiveSlotWidthDp * scale).coerceAtLeast(1f)
+        return ((centerX - c0) / step).coerceIn(0f, 2f)
+    }
+
+    /**
+     * Returns whether [trackX] lies within the optically sized selection pill at [progress].
+     */
+    fun isPointInsidePill(
+        trackX: Float,
+        dimensions: ThreeTabDockDimensions,
+        progress: Float,
+        scale: Float = 1f
+    ): Boolean {
+        val (left, right) = calculateThreeTabOpticalPillBounds(dimensions, progress, scale)
+        return trackX in left..right
+    }
+
+    /**
+     * Computes zero-jump horizontal grab offset (`downX - pillCenter`) for optically sized pills.
+     */
+    fun calculateDragGrabOffset(
+        downX: Float,
+        dimensions: ThreeTabDockDimensions,
+        currentProgress: Float,
+        scale: Float = 1f
+    ): Float {
+        val (left, right) = calculateThreeTabOpticalPillBounds(dimensions, currentProgress, scale)
+        if (downX !in left..right) return 0f
+        return downX - (left + right) / 2f
+    }
+
+    /**
+     * Hit-tests which resting optical tab slot contains [trackX] when [selectedTab] is active.
+     */
+    fun hitTestThreeTabSlot(
+        trackX: Float,
+        dimensions: ThreeTabDockDimensions,
+        selectedTab: HomeNavTab,
+        scale: Float = 1f
+    ): HomeNavTab {
+        val (w0, w1, _) = calculateThreeTabOpticalSlotWidths(dimensions, tabToProgress(selectedTab), scale)
+        return when {
+            trackX < w0 -> HomeNavTab.HOME
+            trackX < w0 + w1 -> HomeNavTab.PEOPLE
+            else -> HomeNavTab.TIMELINE
+        }
     }
 
     /**
@@ -321,19 +466,178 @@ object DockMotionConfig {
     }
 
     /**
+     * Converts a [HomeNavTab] to its canonical continuous progress coordinate in `0f..2f`.
+     */
+    fun tabToProgress(tab: HomeNavTab): Float = when (tab) {
+        HomeNavTab.HOME -> 0f
+        HomeNavTab.PEOPLE -> 1f
+        HomeNavTab.TIMELINE -> 2f
+    }
+
+    /**
+     * Maps a continuous progress coordinate in `0f..2f` to its nearest [HomeNavTab].
+     */
+    fun progressToNearestTab(progress: Float): HomeNavTab {
+        return when (kotlin.math.round(progress.coerceIn(0f, 2f)).toInt().coerceIn(0, 2)) {
+            0 -> HomeNavTab.HOME
+            1 -> HomeNavTab.PEOPLE
+            else -> HomeNavTab.TIMELINE
+        }
+    }
+
+    /**
+     * Converts a desired selection pill center X coordinate (relative to the inner dock track)
+     * into a strictly clamped progress value in `0f..2f` (`0f = Home`, `1f = Relationship`, `2f = Timeline`).
+     */
+    fun calculateDragProgressFromCenter(
+        centerX: Float,
+        activePillWidth: Float,
+        inactiveSlotWidth: Float
+    ): Float {
+        if (inactiveSlotWidth <= 0f) return 0f
+        val minCenter = activePillWidth / 2f
+        return ((centerX - minCenter) / inactiveSlotWidth).coerceIn(0f, 2f)
+    }
+
+    /**
+     * Returns whether [trackX] lies within the selection pill's horizontal bounds at [progress].
+     */
+    fun isPointInsidePill(
+        trackX: Float,
+        activePillWidth: Float,
+        inactiveSlotWidth: Float,
+        progress: Float
+    ): Boolean {
+        val (left, right) = calculateConstantWidthThreeTabPillBounds(
+            activePillWidth = activePillWidth,
+            inactiveSlotWidth = inactiveSlotWidth,
+            progress = progress
+        )
+        return trackX in left..right
+    }
+
+    /**
+     * Computes the horizontal grab offset (`downX - pillCenter`) when touch-down starts inside
+     * the active selection pill so dragging tracks 1:1 with zero jump. Returns `0f` when
+     * touch-down starts on an inactive tab.
+     */
+    fun calculateDragGrabOffset(
+        downX: Float,
+        activePillWidth: Float,
+        inactiveSlotWidth: Float,
+        currentProgress: Float
+    ): Float {
+        val (left, right) = calculateConstantWidthThreeTabPillBounds(
+            activePillWidth = activePillWidth,
+            inactiveSlotWidth = inactiveSlotWidth,
+            progress = currentProgress
+        )
+        if (downX !in left..right) return 0f
+        val center = (left + right) / 2f
+        return downX - center
+    }
+
+    /**
+     * Hit-tests which resting tab slot contains [trackX] when [selectedTab] is active.
+     */
+    fun hitTestThreeTabSlot(
+        trackX: Float,
+        activePillWidth: Float,
+        inactiveSlotWidth: Float,
+        selectedTab: HomeNavTab
+    ): HomeNavTab {
+        val (w0, w1, _) = calculateThreeTabSlotWidths(
+            activePillWidth = activePillWidth,
+            inactiveSlotWidth = inactiveSlotWidth,
+            progress = tabToProgress(selectedTab)
+        )
+        return when {
+            trackX < w0 -> HomeNavTab.HOME
+            trackX < w0 + w1 -> HomeNavTab.PEOPLE
+            else -> HomeNavTab.TIMELINE
+        }
+    }
+
+    /**
+     * Resolves the destination tab on drag release using nearest-tab snapping plus flick velocity bias:
+     * a quick horizontal flick (`|velocityPxPerSec| >= flickThresholdPxPerSec`) advances one slot
+     * in the flick direction even before crossing the 50% midpoint, clamped to `[HOME, TIMELINE]`.
+     */
+    fun resolveDragReleaseTab(
+        progress: Float,
+        startTab: HomeNavTab,
+        velocityPxPerSec: Float,
+        flickThresholdPxPerSec: Float
+    ): HomeNavTab {
+        val p = progress.coerceIn(0f, 2f)
+        if (flickThresholdPxPerSec > 0f && kotlin.math.abs(velocityPxPerSec) >= flickThresholdPxPerSec) {
+            val dir = if (velocityPxPerSec > 0f) 1 else -1
+            val base = if (dir > 0) {
+                kotlin.math.floor(p + 0.05f).toInt()
+            } else {
+                kotlin.math.ceil(p - 0.05f).toInt()
+            }
+            val targetIndex = (base + dir).coerceIn(0, 2)
+            return when (targetIndex) {
+                0 -> HomeNavTab.HOME
+                1 -> HomeNavTab.PEOPLE
+                else -> HomeNavTab.TIMELINE
+            }
+        }
+        return progressToNearestTab(p)
+    }
+
+    /**
+     * Converts raw horizontal pointer velocity (`px/sec`) into normalized tab-units per second
+     * for spring velocity handoff, clamped to `[-12f, 12f]`.
+     */
+    fun normalizeDockVelocity(
+        velocityPxPerSec: Float,
+        inactiveSlotWidthPx: Float
+    ): Float {
+        if (inactiveSlotWidthPx <= 0f || !velocityPxPerSec.isFinite()) return 0f
+        return (velocityPxPerSec / inactiveSlotWidthPx)
+            .coerceIn(-DOCK_VELOCITY_MAX_TABS_PER_SEC, DOCK_VELOCITY_MAX_TABS_PER_SEC)
+    }
+
+    /**
+     * Predicts the destination tab on drag release using WWDC 2018 exponential deceleration
+     * projection (`r = 0.998`), clamped to at most +/-1.05 tab hops from the release point (ADR-0044).
+     */
+    fun resolveDragReleaseTabWithMomentum(
+        progress: Float,
+        startTab: HomeNavTab,
+        velocityPxPerSec: Float,
+        inactiveSlotWidthPx: Float,
+        flickThresholdPxPerSec: Float = 0f
+    ): HomeNavTab {
+        val p = progress.coerceIn(0f, 2f)
+        if (inactiveSlotWidthPx <= 0f) {
+            return resolveDragReleaseTab(p, startTab, velocityPxPerSec, flickThresholdPxPerSec)
+        }
+        val velocityTabsPerSec = normalizeDockVelocity(velocityPxPerSec, inactiveSlotWidthPx)
+        val r = DOCK_MOMENTUM_DECELERATION_RATE
+        val projectedDelta = (((velocityTabsPerSec / 1000f) * r) / (1f - r) * DOCK_MOMENTUM_PROJECTION_SCALE)
+            .coerceIn(-1.05f, 1.05f)
+        return progressToNearestTab((p + projectedDelta).coerceIn(0f, 2f))
+    }
+
+    /**
      * Resolves continuous `(homeWeight, peopleWeight, timelineWeight)` in `0f..1f` for tab labels
      * from a continuous pill [progress] in `0f..2f`, suppressing intermediate-tab label expansion
-     * when skipping directly across non-adjacent tabs (e.g., `Timeline <-> Home`).
+     * when skipping directly across non-adjacent tabs (e.g., `Timeline <-> Home`) unless
+     * [includeMiddleTab] is true (active drag scrubbing across the dock).
      */
     fun resolveThreeTabLabelWeights(
         progress: Float,
         fromTab: HomeNavTab,
-        toTab: HomeNavTab
+        toTab: HomeNavTab,
+        includeMiddleTab: Boolean = false
     ): Triple<Float, Float, Float> {
         val p = progress.coerceIn(0f, 2f)
         val wHome = if (p <= 1f) 1f - p else 0f
         val wTimeline = if (p > 1f) p - 1f else 0f
-        val includePeople = fromTab == HomeNavTab.PEOPLE || toTab == HomeNavTab.PEOPLE
+        val includePeople = includeMiddleTab || fromTab == HomeNavTab.PEOPLE || toTab == HomeNavTab.PEOPLE
         val wPeople = if (includePeople) {
             if (p <= 1f) p else 2f - p
         } else {
@@ -473,12 +777,41 @@ object DockMotionConfig {
     )
 
     /**
-     * Returns the total horizontal footprint of the root Floating Bottom Dock unit:
-     * `[3-tab navigation pill] + [14dp gap] + [60dp Quick-Add FAB]`.
-     * The Profile Encounter Pill stretches to this exact footprint on Contact Profile Screen (ADR-0034).
+     * Resolves the proportional corner-radius fraction (`0f..0.5f` of `min(width, height)`) for the
+     * Quick-Add `+` FAB across rest (`16/60`), Speed Dial circle morph (`0.5f`), and Profile
+     * Encounter Pill morph (`0.5f`) so border radius scales accurately under any resize (ADR-0045).
      */
-    fun calculateTotalDockFootprintWidthDp(dockWidthDp: Int): Int =
-        dockWidthDp + DOCK_FAB_GAP_DP + DOCK_FAB_SIZE_DP
+    fun calculateFabCornerFraction(
+        speedDialProgress: Float,
+        profileMorphCornerRadiusDp: Float = DOCK_FAB_CORNER_RADIUS_DP,
+        pillHeightDp: Float = DOCK_HEIGHT_DP.toFloat()
+    ): Float {
+        val profileFraction = if (pillHeightDp > 0f) {
+            (profileMorphCornerRadiusDp / pillHeightDp)
+                .coerceIn(DOCK_FAB_REST_CORNER_FRACTION, DOCK_FAB_CIRCLE_CORNER_FRACTION)
+        } else {
+            DOCK_FAB_REST_CORNER_FRACTION
+        }
+        val speedDialFraction = DOCK_FAB_REST_CORNER_FRACTION +
+            (DOCK_FAB_CIRCLE_CORNER_FRACTION - DOCK_FAB_REST_CORNER_FRACTION) *
+            speedDialProgress.coerceIn(0f, 1f)
+        return maxOf(profileFraction, speedDialFraction)
+            .coerceIn(0f, DOCK_FAB_CIRCLE_CORNER_FRACTION)
+    }
+
+    /**
+     * Computes exact corner radius in pixels from live rendered button bounds and a proportional
+     * [cornerFraction] (`0f..0.5f`), preventing flat edges or distortion when the button resizes.
+     */
+    fun calculateFabCornerRadiusPx(
+        widthPx: Float,
+        heightPx: Float,
+        cornerFraction: Float
+    ): Float {
+        val minSide = minOf(widthPx, heightPx).coerceAtLeast(0f)
+        return (minSide * cornerFraction.coerceIn(0f, DOCK_FAB_CIRCLE_CORNER_FRACTION))
+            .coerceAtMost(minSide / 2f)
+    }
 
     /**
      * Resolves the dimming scrim alpha overlaid onto the 3-tab navigation pill while the Speed Dial
@@ -486,6 +819,14 @@ object DockMotionConfig {
      */
     fun calculateSpeedDialNavDimScrimAlpha(speedDialProgress: Float): Float =
         SPEED_DIAL_SCRIM_ALPHA * speedDialProgress.coerceIn(0f, 1f)
+
+    /**
+     * Returns the total horizontal footprint of the root Floating Bottom Dock unit:
+     * `[3-tab navigation pill] + [14dp gap] + [60dp Quick-Add FAB]`.
+     * The Profile Encounter Pill stretches to this exact footprint on Contact Profile Screen (ADR-0034).
+     */
+    fun calculateTotalDockFootprintWidthDp(dockWidthDp: Int): Int =
+        dockWidthDp + DOCK_FAB_GAP_DP + DOCK_FAB_SIZE_DP
 
     /**
      * Computes deterministic frame geometry for the dual-capsule Floating Bottom Dock to Split Profile
@@ -498,9 +839,10 @@ object DockMotionConfig {
      * - **Interior Blur Cross-Morph (`MotionTokens.StrongEaseOut`)**: Inside the contracting left capsule,
      *   3-tab navigation content blurs out (`0dp -> 8dp`) while `Remind` content blurs into focus
      *   (`8dp -> 0dp`, `scale 0.94 -> 1.0`) with subtle midpoint overlap.
-     * - **Unchanged Right Capsule (`MotionTokens.StrongEaseInOut` + `StrongEaseOut`)**: The `+` FAB to
-     *   `"+ Catching up?"` right-to-left sweep, corner rounding (`20dp -> 30dp`), icon refinement, and
-     *   label glide-in remain unchanged.
+     * - **Right Capsule (`MotionTokens.StrongEaseInOut` + `StrongEaseOut`)**: The `+` FAB to
+     *   `"+ Catching up?"` right-to-left width sweep and corner rounding (`16dp <-> 30dp`) move in
+     *   exact 1:1 lockstep in both forward and reverse directions, paired with icon refinement and
+     *   label glide-in.
      */
     fun calculateProfileMorphState(
         progress: Float,
@@ -521,10 +863,8 @@ object DockMotionConfig {
             ((value - start) / (end - start)).coerceIn(0f, 1f)
 
         return if (!isReversing) {
-            val roundT = easeInOut.transform(phase(p, 0.00f, 0.34f))
-            val pillCornerRadiusDp = startCornerRadius + (pillRadius - startCornerRadius) * roundT
-
             val sweepT = easeInOut.transform(phase(p, 0.00f, 0.85f))
+            val pillCornerRadiusDp = startCornerRadius + (pillRadius - startCornerRadius) * sweepT
             val pillLeftDp = (startPillLeft + (targetPillLeft - startPillLeft) * sweepT)
                 .coerceIn(targetPillLeft, startPillLeft)
             val pillWidthDp = totalWidth - pillLeftDp
@@ -598,7 +938,7 @@ object DockMotionConfig {
             val reminderLabelAlpha = (1f - easeOut.transform(phase(r, 0.00f, 0.32f))).coerceIn(0f, 1f)
             val reminderLabelSlideOffsetDp = PROFILE_MORPH_LABEL_SLIDE_DP * reminderExitT
 
-            val sweepBackT = easeInOut.transform(phase(r, 0.12f, 0.94f))
+            val sweepBackT = MotionTokens.M3EmphasizedEasing.transform(phase(r, 0.00f, 0.85f))
             val pillLeftDp = (targetPillLeft + (startPillLeft - targetPillLeft) * sweepBackT)
                 .coerceIn(targetPillLeft, startPillLeft)
             val pillWidthDp = totalWidth - pillLeftDp
@@ -606,8 +946,7 @@ object DockMotionConfig {
             val leftCapsuleWidthDp = (pillLeftDp - DOCK_FAB_GAP_DP)
                 .coerceIn(PROFILE_REMINDER_PILL_WIDTH_DP, dockWidthDp)
 
-            val roundBackT = easeInOut.transform(phase(r, 0.60f, 1.00f))
-            val pillCornerRadiusDp = pillRadius + (startCornerRadius - pillRadius) * roundBackT
+            val pillCornerRadiusDp = pillRadius + (startCornerRadius - pillRadius) * sweepBackT
 
             val iconBackT = easeInOut.transform(phase(r, 0.45f, 0.85f))
             val plusIconSizeDp = PROFILE_MORPH_PILL_ICON_SIZE_DP +
@@ -645,6 +984,48 @@ object DockMotionConfig {
                 leftCapsuleWidthDp = leftCapsuleWidthDp
             )
         }
+    }
+
+    private fun smoothStep(t: Float): Float {
+        val clamped = t.coerceIn(0f, 1f)
+        return clamped * clamped * (3f - 2f * clamped)
+    }
+
+    fun calculateTabIconCrossfadeAlpha(weight: Float): Float = smoothStep(weight)
+
+    fun calculateTabFilledIconScale(weight: Float, isReducedMotion: Boolean): Float {
+        if (isReducedMotion) return 1f
+        val eased = MotionTokens.StrongEaseOut.transform(weight.coerceIn(0f, 1f))
+        return TAB_ICON_FILLED_ENTER_SCALE + (1f - TAB_ICON_FILLED_ENTER_SCALE) * eased
+    }
+
+    fun calculateTabOutlinedIconScale(weight: Float, isReducedMotion: Boolean): Float {
+        if (isReducedMotion) return 1f
+        val eased = MotionTokens.StrongEaseOut.transform(weight.coerceIn(0f, 1f))
+        return 1f - (1f - TAB_ICON_OUTLINE_EXIT_SCALE) * eased
+    }
+
+    fun calculateTabLabelRevealAlpha(weight: Float): Float {
+        val normalized = ((weight.coerceIn(0f, 1f) - TAB_LABEL_ALPHA_START_WEIGHT) /
+            (1f - TAB_LABEL_ALPHA_START_WEIGHT)).coerceIn(0f, 1f)
+        return smoothStep(normalized)
+    }
+
+    fun calculateTabLabelSlideOffsetDp(weight: Float, isReducedMotion: Boolean): Float {
+        if (isReducedMotion) return 0f
+        val normalized = ((weight.coerceIn(0f, 1f) - TAB_LABEL_ALPHA_START_WEIGHT) /
+            (1f - TAB_LABEL_ALPHA_START_WEIGHT)).coerceIn(0f, 1f)
+        val eased = MotionTokens.StrongEaseOut.transform(normalized)
+        return (1f - eased) * TAB_LABEL_REVEAL_SLIDE_DP
+    }
+
+    fun resolveTabPressTargetScale(
+        isPressed: Boolean,
+        isSelected: Boolean,
+        isReducedMotion: Boolean
+    ): Float {
+        if (isReducedMotion || !isPressed) return 1f
+        return if (isSelected) PILL_DRAG_SCALE else TAB_PRESS_SCALE
     }
 }
 
@@ -698,4 +1079,7 @@ data class ThreeTabDockDimensions(
     val homePillWidthDp: Int = activePillWidthDp,
     val timelinePillWidthDp: Int = activePillWidthDp,
     val relationshipPillWidthDp: Int = activePillWidthDp
-)
+) {
+    val innerTrackWidthDp: Int
+        get() = dockWidthDp - (DockMotionConfig.PILL_HORIZONTAL_INSET_DP * 2)
+}

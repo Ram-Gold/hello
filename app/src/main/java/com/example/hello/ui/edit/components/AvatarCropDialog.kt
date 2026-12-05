@@ -19,9 +19,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -66,6 +63,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.min
+import com.example.hello.ui.components.HelloIcons
 
 private val DialogDarkSurface = Color(0xFF1A1817)
 
@@ -142,7 +140,7 @@ fun AvatarCropDialog(
                         enabled = !isProcessingCrop
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Close,
+                            imageVector = HelloIcons.X,
                             contentDescription = "Cancel crop",
                             tint = Color.White
                         )
@@ -150,7 +148,7 @@ fun AvatarCropDialog(
 
                     Text(
                         text = "Crop Photo",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = Color.White
                     )
 
@@ -182,14 +180,14 @@ fun AvatarCropDialog(
                         )
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Check,
+                            imageVector = HelloIcons.Check,
                             contentDescription = null,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.size(6.dp))
                         Text(
                             text = "Confirm",
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
                 }

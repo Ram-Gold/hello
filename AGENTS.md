@@ -19,6 +19,7 @@ Local-first Android personal CRM (Kotlin, Jetpack Compose, Material 3, Room SQLi
 
 ## Codebase Map & Hidden Dependencies
 
-- **App shell & bottom dock**: `app/src/main/java/com/example/hello/ui/MainAppShell.kt` hosts `QuickActionSheetHost` and `FloatingDockOverlay` (`HomeFloatingBottomDock.kt`).
-- **Quick Capture**: `QuickCaptureComposerCard.kt` (shared by in-app `QuickActionSheetHost` and widget `QuickCaptureActivity`), state in `QuickActionUiContract.kt` and `QuickActionViewModel.kt`.
+- **App shell, toast host & bottom dock**: `app/src/main/java/com/example/hello/ui/MainAppShell.kt` hosts `QuickActionSheetHost`, `HelloToastHost` (`ui/components/HelloToastHost.kt`), and `FloatingDockOverlay` (`HomeFloatingBottomDock.kt`).
+- **Quick Capture**: `QuickCaptureComposerCard.kt` (shared by in-app `QuickActionSheetHost` and widget `QuickCaptureActivity` + `WidgetImePlacement.kt`), state in `QuickActionUiContract.kt` and `QuickActionViewModel.kt`.
 - **Persistence & seed modules**: `ContactRepository.kt` coordinates `FollowUpStore.kt`, `UpcomingAlertEngine.kt`, `UndoActionStore.kt`, and `domain/mock/SeedDataFactory.kt` (zero UI imports in `data/`). When adding fields to `ContactSummary`, update `ContactEntity.toSummary`, `Contact.toSummary`, `ContactRepository.updateContact`, and `SeedDataFactory.createSampleContactSummaries()` together.
+- **Reminders & background delivery**: Changes to `FollowUp` lifecycle or recurrence rules must stay synchronized across `FollowUpStore.kt`, `UpcomingAlertEngine.kt`, `TimelineViewModel.kt`, `PersonDetailViewModel.kt`, and `platform/notification/` (`FollowUpActionReceiver.kt`, `FollowUpAlarmReceiver.kt`, `FollowUpAlarmScheduler.kt`).

@@ -14,8 +14,10 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -26,17 +28,13 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.NotificationsNone
-import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -103,6 +101,7 @@ import com.example.hello.ui.timeline.components.TimelineSelectionActionTray
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import com.example.hello.ui.components.HelloIcons
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -200,6 +199,28 @@ fun PersonDetailScreen(
     }
 
     val contactName = uiState.contact?.name ?: uiState.contactSummary?.name ?: "Contact"
+    val contactInitials = uiState.contactSummary?.avatarInitials
+        ?: com.example.hello.domain.model.extractAlphanumericInitials(contactName)
+    val contactPhotoUri = uiState.contact?.photoUri ?: uiState.contactSummary?.photoUri
+    val contactBgIndex = uiState.contactSummary?.avatarBgIndex ?: 0
+    val coroutineScope = androidx.compose.runtime.rememberCoroutineScope()
+    val showCollapsedTitle by androidx.compose.runtime.remember(listState) {
+        androidx.compose.runtime.derivedStateOf {
+            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 140
+        }
+    }
+    val topBarTitleAlpha by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (showCollapsedTitle) 1f else 0f,
+        animationSpec = if (isReducedMotion) {
+            androidx.compose.animation.core.snap()
+        } else {
+            androidx.compose.animation.core.tween(
+                durationMillis = 160,
+                easing = com.example.hello.ui.theme.MotionTokens.StrongEaseOut
+            )
+        },
+        label = "detailTopBarTitleAlpha"
+    )
 
     Scaffold(
         modifier = modifier
@@ -212,7 +233,7 @@ fun PersonDetailScreen(
                         Text(
                             text = "${uiState.selectedEncounterIds.size} selected",
                             style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                     },
@@ -224,10 +245,10 @@ fun PersonDetailScreen(
                                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                                 contentColor = MaterialTheme.colorScheme.onSurface
                             ),
-                            modifier = Modifier.size(44.dp)
+                            modifier = Modifier.size(48.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Close,
+                                imageVector = HelloIcons.X,
                                 contentDescription = "Cancel selection",
                                 modifier = Modifier.size(20.dp)
                             )
@@ -238,19 +259,33 @@ fun PersonDetailScreen(
                     )
                 )
             } else {
-                MediumTopAppBar(
+                TopAppBar(
                     title = {
-                        Text(
-                            text = contactName,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.graphicsLayer { alpha = topBarTitleAlpha }
+                        ) {
+                            com.example.hello.ui.home.components.DoodleAvatar(
+                                initials = contactInitials,
+                                bgIndex = contactBgIndex,
+                                size = 28.dp,
+                                shape = CircleShape,
+                                photoUri = contactPhotoUri
+                            )
+                            Text(
+                                text = contactName,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                     },
                     navigationIcon = {
                         IconButton(onClick = onNavigateBack) {
                             Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                imageVector = HelloIcons.ArrowLeft,
                                 contentDescription = "Back",
                                 tint = MaterialTheme.colorScheme.onSurface
                             )
@@ -262,7 +297,7 @@ fun PersonDetailScreen(
                             onEvent(PersonDetailUiEvent.OnToggleFavorite)
                         }) {
                             Icon(
-                                imageVector = if (uiState.isFavorite) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                                imageVector = if (uiState.isFavorite) HelloIcons.StarFilled else HelloIcons.Star,
                                 contentDescription = if (uiState.isFavorite) "Remove from favorites" else "Add to favorites",
                                 tint = if (uiState.isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -272,7 +307,7 @@ fun PersonDetailScreen(
                             onEditClick()
                         }) {
                             Icon(
-                                imageVector = Icons.Rounded.Edit,
+                                imageVector = HelloIcons.Edit2,
                                 contentDescription = "Edit Contact",
                                 tint = MaterialTheme.colorScheme.primary
                             )
@@ -281,7 +316,7 @@ fun PersonDetailScreen(
                     scrollBehavior = scrollBehavior,
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = MaterialTheme.colorScheme.background,
-                        scrolledContainerColor = MaterialTheme.colorScheme.surface
+                        scrolledContainerColor = MaterialTheme.colorScheme.background
                     )
                 )
             }
@@ -332,7 +367,10 @@ fun PersonDetailScreen(
 
                 LazyColumn(
                     state = listState,
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .widthIn(max = 680.dp)
+                        .fillMaxSize()
                 ) {
                     item(key = "header", contentType = "detail_header") {
                         DetailCollapsingHeader(
@@ -344,7 +382,15 @@ fun PersonDetailScreen(
                     item(key = "properties", contentType = "detail_properties") {
                         PropertiesPanel(
                             contact = uiState.contact,
-                            allTags = uiState.tagsList
+                            allTags = uiState.tagsList,
+                            onCopiedValue = { toastMessage ->
+                                coroutineScope.launch {
+                                    snackbarHostState.showHelloToast(
+                                        message = toastMessage,
+                                        durationMs = TOAST_DURATION_INFORMATIONAL_MS
+                                    )
+                                }
+                            }
                         )
                     }
 
@@ -392,8 +438,8 @@ fun PersonDetailScreen(
                 // Floating Action Tray on the right edge
                 AnimatedVisibility(
                     visible = uiState.isSelectionMode,
-                    enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
-                    exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut(),
+                    enter = com.example.hello.ui.components.selectionTrayEnterTransition(isReducedMotion),
+                    exit = com.example.hello.ui.components.selectionTrayExitTransition(isReducedMotion),
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
                         .padding(end = 16.dp)
@@ -415,15 +461,15 @@ fun PersonDetailScreen(
                         onDismissRequest = { onEvent(PersonDetailUiEvent.OnDismissDeleteDialog) },
                         title = {
                             Text(
-                                text = "Delete $count encounter${if (count > 1) "s" else ""}?",
+                                text = "Delete $count ${if (count > 1) "memories" else "memory"}?",
                                 style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.SemiBold
                             )
                         },
                         text = {
                             Text(
                                 text = if (hasSharedEncounter) {
-                                    "These records will be permanently removed. Shared encounters will also be removed from other participants' timelines."
+                                    "These memories will be permanently removed. Shared memories will also be removed from other participants' timelines."
                                 } else {
                                     "These records will be permanently removed from this contact's history."
                                 },

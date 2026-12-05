@@ -28,12 +28,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.rounded.CalendarToday
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -77,6 +71,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import com.example.hello.ui.components.HelloIcons
 
 private val REMINDER_QUICK_NOTES = listOf("Check in", "Send link", "Wish luck", "Follow up")
 private val DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy")
@@ -339,7 +334,7 @@ fun ReminderEditorSheetContent(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Close,
+                    imageVector = HelloIcons.X,
                     contentDescription = "Close",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(20.dp)
@@ -360,7 +355,7 @@ fun ReminderEditorSheetContent(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.DeleteOutline,
+                            imageVector = HelloIcons.Trash2,
                             contentDescription = "Delete reminder",
                             tint = MaterialTheme.colorScheme.onErrorContainer,
                             modifier = Modifier.size(20.dp)
@@ -377,7 +372,7 @@ fun ReminderEditorSheetContent(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                        imageVector = HelloIcons.ArrowRight,
                         contentDescription = "Save reminder",
                         tint = MaterialTheme.colorScheme.onPrimary,
                         modifier = Modifier.size(20.dp)
@@ -393,7 +388,8 @@ fun ReminderEditorSheetContent(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            if (availableContacts.isNotEmpty() && selectedParticipants.isNotEmpty()) {
+            val isBirthdayReminder = editingReminder?.isBirthday == true
+            if (!isBirthdayReminder && availableContacts.isNotEmpty() && selectedParticipants.isNotEmpty()) {
                 ContactParticipantsStrip(
                     selectedContacts = selectedParticipants,
                     onRemoveContact = { id ->
@@ -408,11 +404,20 @@ fun ReminderEditorSheetContent(
                     }
                 )
             } else {
-                Text(
-                    text = contactName,
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = contactName,
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    if (isBirthdayReminder) {
+                        Text(
+                            text = "Birthday reminder · date changes apply to this year only",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
             }
 
             // When: Borderless Pill-to-Squircle Date Chips
@@ -454,7 +459,7 @@ fun ReminderEditorSheetContent(
                     leadingIcon = if (isCustomDate) {
                         { tintColor ->
                             Icon(
-                                imageVector = Icons.Rounded.CalendarToday,
+                                imageVector = HelloIcons.Calendar,
                                 contentDescription = null,
                                 tint = tintColor,
                                 modifier = Modifier.size(14.dp)
@@ -485,7 +490,7 @@ fun ReminderEditorSheetContent(
                     },
                     leadingIcon = { tintColor ->
                         Icon(
-                            imageVector = Icons.Rounded.Schedule,
+                            imageVector = HelloIcons.Clock,
                             contentDescription = null,
                             tint = tintColor,
                             modifier = Modifier.size(14.dp)
@@ -553,7 +558,7 @@ fun ReminderEditorSheetContent(
         )
         AlertDialog(
             onDismissRequest = { showTimePicker = false },
-            title = { Text("Pick reminder time", fontWeight = FontWeight.Bold) },
+            title = { Text("Pick reminder time", fontWeight = FontWeight.SemiBold) },
             text = { TimePicker(state = timePickerState) },
             confirmButton = {
                 TextButton(

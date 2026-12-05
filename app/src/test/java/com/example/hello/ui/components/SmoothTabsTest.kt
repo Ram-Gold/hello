@@ -1,13 +1,6 @@
 package com.example.hello.ui.components
 
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.People
-import androidx.compose.material.icons.outlined.CalendarMonth
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.People
 import com.example.hello.domain.model.HomeNavTab
 import com.example.hello.ui.home.components.DockMotionConfig
 import com.example.hello.ui.navigation.shouldInterceptPeopleBack
@@ -86,36 +79,36 @@ class SmoothTabsTest {
         // Home tab
         assertEquals(
             "Selected Home tab must use filled icon",
-            Icons.Filled.Home,
+            HelloIcons.HomeFilled,
             DockMotionConfig.resolveTabIcon(HomeNavTab.HOME, isSelected = true)
         )
         assertEquals(
             "Unselected Home tab must use outlined icon",
-            Icons.Outlined.Home,
+            HelloIcons.Home,
             DockMotionConfig.resolveTabIcon(HomeNavTab.HOME, isSelected = false)
         )
 
         // Timeline tab
         assertEquals(
             "Selected Timeline tab must use filled icon",
-            Icons.Filled.CalendarMonth,
+            HelloIcons.CalendarFilled,
             DockMotionConfig.resolveTabIcon(HomeNavTab.TIMELINE, isSelected = true)
         )
         assertEquals(
             "Unselected Timeline tab must use outlined icon",
-            Icons.Outlined.CalendarMonth,
+            HelloIcons.Calendar,
             DockMotionConfig.resolveTabIcon(HomeNavTab.TIMELINE, isSelected = false)
         )
 
         // People tab
         assertEquals(
             "Selected People tab must use filled icon",
-            Icons.Filled.People,
+            HelloIcons.UsersFilled,
             DockMotionConfig.resolveTabIcon(HomeNavTab.PEOPLE, isSelected = true)
         )
         assertEquals(
             "Unselected People tab must use outlined icon",
-            Icons.Outlined.People,
+            HelloIcons.Users,
             DockMotionConfig.resolveTabIcon(HomeNavTab.PEOPLE, isSelected = false)
         )
     }
@@ -124,17 +117,17 @@ class SmoothTabsTest {
     fun tabFilledIcon_returnsFilledIconsForActiveState() {
         assertEquals(
             "Home tab must use filled icon when active",
-            Icons.Filled.Home,
+            HelloIcons.HomeFilled,
             DockMotionConfig.tabFilledIcon(HomeNavTab.HOME)
         )
         assertEquals(
             "Timeline tab must use filled icon when active",
-            Icons.Filled.CalendarMonth,
+            HelloIcons.CalendarFilled,
             DockMotionConfig.tabFilledIcon(HomeNavTab.TIMELINE)
         )
         assertEquals(
             "People tab must use filled icon when active",
-            Icons.Filled.People,
+            HelloIcons.UsersFilled,
             DockMotionConfig.tabFilledIcon(HomeNavTab.PEOPLE)
         )
     }

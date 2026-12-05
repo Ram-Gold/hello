@@ -6,9 +6,13 @@ import com.example.hello.domain.model.HomeNavTab
 import com.example.hello.domain.model.MyCardData
 import com.example.hello.domain.model.SpeedDialAction
 import com.example.hello.domain.model.UpcomingAlert
+import com.example.hello.ui.home.components.HomeGreetingFormatter
+import com.example.hello.ui.theme.AmbientHeaderPhase
 
 data class HomeUiState(
     val userName: String = "Alex",
+    val ambientHeaderPhase: AmbientHeaderPhase = AmbientHeaderPhase.DAY,
+    val greetingHour: Int = HomeGreetingFormatter.currentLocalHour(),
     val activeCardType: CardType = CardType.WORK,
     val myCards: Map<CardType, MyCardData> = emptyMap(),
     val isQrExpanded: Boolean = false,
@@ -37,4 +41,5 @@ sealed interface HomeUiEvent {
     data class OnNavTabSelect(val tab: HomeNavTab) : HomeUiEvent
     data object OnSettingsClick : HomeUiEvent
     data object OnDismissUserMessage : HomeUiEvent
+    data class OnRefreshTimeOfDay(val hour: Int = HomeGreetingFormatter.currentLocalHour()) : HomeUiEvent
 }

@@ -36,12 +36,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.core.content.ContextCompat
+import com.example.hello.domain.model.RelationshipTerminology
 import com.example.hello.ui.components.LocalReducedMotion
 import com.example.hello.ui.navigation.ScrubbablePredictiveBackHandler
 import com.example.hello.ui.navigation.predictiveSheetDismiss
 import com.example.hello.ui.navigation.resolveSheetScrimAlpha
-import com.example.hello.ui.quickaction.components.FlowAAddContactCard
-import com.example.hello.ui.quickaction.components.FlowBLogEncounterSheet
 import com.example.hello.ui.quickaction.components.LocationExplainerDialog
 import com.example.hello.ui.quickaction.components.QuickCaptureComposerCard
 import com.example.hello.ui.theme.HelloTheme
@@ -102,7 +101,8 @@ internal fun ForegroundLocationPermissionHandler(
 fun QuickActionSheetHost(
     uiState: QuickActionUiState,
     onEvent: (QuickActionUiEvent) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    preferredTerminology: RelationshipTerminology = RelationshipTerminology.DEFAULT
 ) {
     // Foreground Location In-App Explainer Dialog & Runtime Permission Launcher
     ForegroundLocationPermissionHandler(
@@ -128,9 +128,7 @@ fun QuickActionSheetHost(
         }
     }
 
-    val hasOpenComposerSubOverlay = uiState.isCustomizeQuickAddOpen ||
-        uiState.isPlusPopoverOpen ||
-        uiState.activeDetailTray != null
+    val hasOpenComposerSubOverlay = uiState.hasOpenSubOverlay
 
     // Collapse sub-overlay (Customize -> '+' popover -> inline detail tray) before dismissing sheet
     ScrubbablePredictiveBackHandler(
@@ -139,11 +137,7 @@ fun QuickActionSheetHost(
         onProgressChanged = { innerStepBackProgress = it },
         finishOnCommit = false,
         onCommit = {
-            when {
-                uiState.isCustomizeQuickAddOpen -> onEvent(QuickActionUiEvent.OnToggleCustomizeQuickAdd(false))
-                uiState.isPlusPopoverOpen -> onEvent(QuickActionUiEvent.OnTogglePlusPopover(false))
-                uiState.activeDetailTray != null -> onEvent(QuickActionUiEvent.OnToggleDetailTray(null))
-            }
+            onEvent(QuickActionUiEvent.OnDismissTopOverlay)
         }
     )
 
@@ -174,11 +168,10 @@ fun QuickActionSheetHost(
                         indication = null,
                         interactionSource = remember { MutableInteractionSource() }
                     ) {
-                        when {
-                            uiState.isCustomizeQuickAddOpen -> onEvent(QuickActionUiEvent.OnToggleCustomizeQuickAdd(false))
-                            uiState.isPlusPopoverOpen -> onEvent(QuickActionUiEvent.OnTogglePlusPopover(false))
-                            uiState.activeDetailTray != null -> onEvent(QuickActionUiEvent.OnToggleDetailTray(null))
-                            else -> onEvent(QuickActionUiEvent.OnDismiss)
+                        if (uiState.hasOpenSubOverlay) {
+                            onEvent(QuickActionUiEvent.OnDismissTopOverlay)
+                        } else {
+                            onEvent(QuickActionUiEvent.OnDismiss)
                         }
                     }
             )
@@ -214,7 +207,8 @@ fun QuickActionSheetHost(
         ) {
             QuickCaptureComposerCard(
                 uiState = uiState,
-                onEvent = onEvent
+                onEvent = onEvent,
+                preferredTerminology = preferredTerminology
             )
         }
     }
@@ -224,39 +218,23 @@ fun QuickActionSheetHost(
 // Previews
 // -------------------------------------------------------------
 
-@Preview(name = "Flow A: Step 1 Name", showBackground = true, widthDp = 390)
+@Preview(name = "Quick Capture: Add Contact", showBackground = true, widthDp = 390)
 @Composable
-fun FlowAStep1Preview() {
+fun QuickCaptureAddContactPreview() {
     val vm = QuickActionViewModel()
     val state = vm.uiState.value.copy(
         isOpen = true,
         currentMode = QuickActionMode.FLOW_A_ADD_CONTACT,
-        flowAStep = FlowAStep.NAME,
         newContactName = "Maya Patel"
     )
     HelloTheme(darkTheme = false) {
-        FlowAAddContactCard(uiState = state, onEvent = {})
+        QuickCaptureComposerCard(uiState = state, onEvent = {})
     }
 }
 
-@Preview(name = "Flow A: Step 3 Tags", showBackground = true, widthDp = 390)
+@Preview(name = "Quick Capture: Met Again Dark", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES, widthDp = 390)
 @Composable
-fun FlowAStep3Preview() {
-    val vm = QuickActionViewModel()
-    val state = vm.uiState.value.copy(
-        isOpen = true,
-        currentMode = QuickActionMode.FLOW_A_ADD_CONTACT,
-        flowAStep = FlowAStep.TAGS,
-        selectedTagIds = setOf("tag-tech")
-    )
-    HelloTheme(darkTheme = false) {
-        FlowAAddContactCard(uiState = state, onEvent = {})
-    }
-}
-
-@Preview(name = "Flow B: Encounter Sheet", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES, widthDp = 390)
-@Composable
-fun FlowBEncounterSheetPreview() {
+fun QuickCaptureMetAgainDarkPreview() {
     val vm = QuickActionViewModel()
     val sampleContact = vm.uiState.value.allContacts.firstOrNull()
     val state = vm.uiState.value.copy(
@@ -266,6 +244,6 @@ fun FlowBEncounterSheetPreview() {
         encounterNoteFlowB = "Caught up about her new job at Figma"
     )
     HelloTheme(darkTheme = true) {
-        FlowBLogEncounterSheet(uiState = state, onEvent = {})
+        QuickCaptureComposerCard(uiState = state, onEvent = {})
     }
 }

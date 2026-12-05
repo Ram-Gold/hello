@@ -1,5 +1,7 @@
 package com.example.hello.ui.components
 
+import com.example.hello.SplashHandoffGate
+import com.example.hello.computeSplashExitFadeDelayMs
 import com.example.hello.ui.theme.MotionTokens
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -10,42 +12,35 @@ class AnimatedHelloLogoTest {
 
     @Test
     fun totalDurations_matchWritingItDownSpecAndReducedMotion() {
-        assertEquals(680, helloMarkTotalDurationMs(HelloMarkAnimationMode.LAUNCH, isReducedMotion = false))
+        assertEquals(480, helloMarkTotalDurationMs(HelloMarkAnimationMode.LAUNCH, isReducedMotion = false))
         assertEquals(1670, helloMarkTotalDurationMs(HelloMarkAnimationMode.WELCOME, isReducedMotion = false))
         assertEquals(400, helloMarkTotalDurationMs(HelloMarkAnimationMode.SAVED, isReducedMotion = false))
 
-        assertEquals(120, helloMarkTotalDurationMs(HelloMarkAnimationMode.LAUNCH, isReducedMotion = true))
+        assertEquals(180, helloMarkTotalDurationMs(HelloMarkAnimationMode.LAUNCH, isReducedMotion = true))
         assertEquals(120, helloMarkTotalDurationMs(HelloMarkAnimationMode.WELCOME, isReducedMotion = true))
         assertEquals(120, helloMarkTotalDurationMs(HelloMarkAnimationMode.SAVED, isReducedMotion = true))
     }
 
     @Test
-    fun launchTimeline_choreographsBandOutlineAndSquiggleWithOverlap() {
+    fun launchTimeline_keepsBadgeStaticFromFrameZeroAndWritesSquiggleIn480ms() {
+        // Frame 0: band + outline match the Android system splash badge identically; squiggle hasn't started
         val start = computeHelloMarkTimelineFrame(HelloMarkAnimationMode.LAUNCH, elapsedMs = 0f, isReducedMotion = false)
-        assertEquals(0f, start.bandAlpha, 0.001f)
-        assertEquals(-MotionTokens.HelloMarkMotion.BAND_DROP_OFFSET_Y_UNITS, start.bandOffsetYUnits, 0.001f)
-        assertEquals(0f, start.outlineProgress, 0.001f)
-        assertEquals(0f, start.outlineAlpha, 0.001f)
+        assertEquals(1f, start.bandAlpha, 0.001f)
+        assertEquals(0f, start.bandOffsetYUnits, 0.001f)
+        assertEquals(1f, start.outlineProgress, 0.001f)
+        assertEquals(1f, start.outlineAlpha, 0.001f)
         assertEquals(0f, start.squiggleProgress, 0.001f)
         assertEquals(0f, start.squiggleAlpha, 0.001f)
 
-        // At 160ms: band has landed; outline started at 100ms and is mid-stroke; squiggle not started yet
-        val at160 = computeHelloMarkTimelineFrame(HelloMarkAnimationMode.LAUNCH, elapsedMs = 160f, isReducedMotion = false)
-        assertEquals(1f, at160.bandAlpha, 0.001f)
-        assertEquals(0f, at160.bandOffsetYUnits, 0.001f)
-        assertTrue(at160.outlineProgress > 0f && at160.outlineProgress < 1f)
-        assertEquals(1f, at160.outlineAlpha, 0.001f)
-        assertEquals(0f, at160.squiggleProgress, 0.001f)
-        assertEquals(0f, at160.squiggleAlpha, 0.001f)
+        // At 240ms: badge stays rock-solid; squiggle is mid-stroke
+        val mid = computeHelloMarkTimelineFrame(HelloMarkAnimationMode.LAUNCH, elapsedMs = 240f, isReducedMotion = false)
+        assertEquals(1f, mid.bandAlpha, 0.001f)
+        assertEquals(1f, mid.outlineProgress, 0.001f)
+        assertTrue(mid.squiggleProgress > 0.5f && mid.squiggleProgress < 1f)
+        assertEquals(1f, mid.squiggleAlpha, 0.001f)
 
-        // At 380ms: outline finished; squiggle (started at 260ms) is underway
-        val at380 = computeHelloMarkTimelineFrame(HelloMarkAnimationMode.LAUNCH, elapsedMs = 380f, isReducedMotion = false)
-        assertEquals(1f, at380.outlineProgress, 0.001f)
-        assertTrue(at380.squiggleProgress > 0f && at380.squiggleProgress < 1f)
-        assertEquals(1f, at380.squiggleAlpha, 0.001f)
-
-        // At 680ms: all launch elements complete, no wordmark letters active
-        val end = computeHelloMarkTimelineFrame(HelloMarkAnimationMode.LAUNCH, elapsedMs = 680f, isReducedMotion = false)
+        // At 480ms: all launch elements complete, no wordmark letters active
+        val end = computeHelloMarkTimelineFrame(HelloMarkAnimationMode.LAUNCH, elapsedMs = 480f, isReducedMotion = false)
         assertEquals(1f, end.bandAlpha, 0.001f)
         assertEquals(0f, end.bandOffsetYUnits, 0.001f)
         assertEquals(1f, end.outlineProgress, 0.001f)
@@ -98,7 +93,16 @@ class AnimatedHelloLogoTest {
     }
 
     @Test
-    fun reducedMotion_rendersFullGeometryWith120msOpacityFadeAndZeroDropOffset() {
+    fun reducedMotion_rendersStaticLaunchMarkAnd120msFadeForWelcomeAndSaved() {
+        val launchStart = computeHelloMarkTimelineFrame(HelloMarkAnimationMode.LAUNCH, elapsedMs = 0f, isReducedMotion = true)
+        assertEquals(1f, launchStart.bandAlpha, 0.001f)
+        assertEquals(0f, launchStart.bandOffsetYUnits, 0.001f)
+        assertEquals(1f, launchStart.outlineProgress, 0.001f)
+        assertEquals(1f, launchStart.outlineAlpha, 0.001f)
+        assertEquals(1f, launchStart.squiggleProgress, 0.001f)
+        assertEquals(1f, launchStart.squiggleAlpha, 0.001f)
+        assertTrue(launchStart.letterProgress.all { it == 0f })
+
         val midWelcome = computeHelloMarkTimelineFrame(HelloMarkAnimationMode.WELCOME, elapsedMs = 60f, isReducedMotion = true)
         assertEquals(0.5f, midWelcome.bandAlpha, 0.001f)
         assertEquals(0f, midWelcome.bandOffsetYUnits, 0.001f)
@@ -120,42 +124,126 @@ class AnimatedHelloLogoTest {
     fun shouldPlayLaunchMarkAnimation_respectsAllGatingRules() {
         assertTrue(
             shouldPlayLaunchMarkAnimation(
-                hasPlayedInProcess = false,
+                hasPlayedForLaunch = false,
                 hasCompletedOnboarding = true,
-                hasInitialDeepLink = false,
-                isReducedMotion = false
+                hasInitialDeepLink = false
             )
         )
         assertFalse(
             shouldPlayLaunchMarkAnimation(
-                hasPlayedInProcess = true,
+                hasPlayedForLaunch = true,
                 hasCompletedOnboarding = true,
-                hasInitialDeepLink = false,
-                isReducedMotion = false
+                hasInitialDeepLink = false
             )
         )
         assertFalse(
             shouldPlayLaunchMarkAnimation(
-                hasPlayedInProcess = false,
+                hasPlayedForLaunch = false,
                 hasCompletedOnboarding = false,
-                hasInitialDeepLink = false,
-                isReducedMotion = false
+                hasInitialDeepLink = false
             )
         )
         assertFalse(
             shouldPlayLaunchMarkAnimation(
-                hasPlayedInProcess = false,
+                hasPlayedForLaunch = false,
                 hasCompletedOnboarding = true,
-                hasInitialDeepLink = true,
-                isReducedMotion = false
+                hasInitialDeepLink = true
             )
         )
         assertFalse(
             shouldPlayLaunchMarkAnimation(
-                hasPlayedInProcess = false,
+                hasPlayedForLaunch = false,
                 hasCompletedOnboarding = true,
                 hasInitialDeepLink = false,
-                isReducedMotion = true
+                usesNativeAnimatedSplash = true
+            )
+        )
+    }
+
+    @Test
+    fun splashHandoffGate_releasesOnlyWhenAllThreeSignalsArriveOrTimeoutFires() {
+        val gate = SplashHandoffGate()
+        assertFalse(gate.isReady)
+        gate.markActivityPreferencesReady()
+        assertFalse(gate.isReady)
+        gate.markShellContentReady()
+        assertFalse(gate.isReady)
+        gate.markRepositoryInitialLoadReady()
+        assertTrue(gate.isReady)
+
+        val repoFirst = SplashHandoffGate()
+        repoFirst.markRepositoryInitialLoadReady()
+        repoFirst.markShellContentReady()
+        assertFalse(repoFirst.isReady)
+        repoFirst.markActivityPreferencesReady()
+        assertTrue(repoFirst.isReady)
+
+        val timedOut = SplashHandoffGate()
+        assertFalse(timedOut.isReady)
+        timedOut.markTimedOut()
+        assertTrue(timedOut.isReady)
+    }
+
+    @Test
+    fun computeSplashExitFadeDelayMs_respectsAvdRemainingTimeAndGuards() {
+        // Fast startup: 300ms elapsed of 550ms AVD + 140ms hold -> 390ms remaining
+        assertEquals(
+            390L,
+            computeSplashExitFadeDelayMs(
+                sdkInt = 31,
+                isReducedMotion = false,
+                iconAnimationStartMillis = 1_000L,
+                iconAnimationDurationMillis = 550L,
+                holdAfterAnimationMs = 140L,
+                nowMillis = 1_300L
+            )
+        )
+        // Slower startup: AVD + hold already finished -> fade out immediately
+        assertEquals(
+            0L,
+            computeSplashExitFadeDelayMs(
+                sdkInt = 36,
+                isReducedMotion = false,
+                iconAnimationStartMillis = 1_000L,
+                iconAnimationDurationMillis = 550L,
+                holdAfterAnimationMs = 140L,
+                nowMillis = 2_000L
+            )
+        )
+        // Reduced motion skips waiting for the AVD timer
+        assertEquals(
+            0L,
+            computeSplashExitFadeDelayMs(
+                sdkInt = 34,
+                isReducedMotion = true,
+                iconAnimationStartMillis = 1_000L,
+                iconAnimationDurationMillis = 550L,
+                holdAfterAnimationMs = 140L,
+                nowMillis = 1_100L
+            )
+        )
+        // API < 31 delegates to Compose fallback immediately
+        assertEquals(
+            0L,
+            computeSplashExitFadeDelayMs(
+                sdkInt = 30,
+                isReducedMotion = false,
+                iconAnimationStartMillis = 1_000L,
+                iconAnimationDurationMillis = 550L,
+                holdAfterAnimationMs = 140L,
+                nowMillis = 1_100L
+            )
+        )
+        // Clock jump backward clamps cleanly to duration + hold
+        assertEquals(
+            690L,
+            computeSplashExitFadeDelayMs(
+                sdkInt = 31,
+                isReducedMotion = false,
+                iconAnimationStartMillis = 1_000L,
+                iconAnimationDurationMillis = 550L,
+                holdAfterAnimationMs = 140L,
+                nowMillis = 500L
             )
         )
     }

@@ -243,7 +243,7 @@ class SettingsViewModelTest {
             com.example.hello.data.preferences.CheckInDigestFrequency.WEEKLY,
             viewModel.uiState.value.checkInDigestFrequency
         )
-        assertEquals("Weekly check-in digest enabled", viewModel.uiState.value.userMessage)
+        assertEquals("Weekly check-in summary turned on", viewModel.uiState.value.userMessage)
     }
 
     @Test

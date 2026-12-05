@@ -18,8 +18,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -92,7 +90,7 @@ object SelectableAvatarBadgeDefaults {
 /**
  * Composable that wraps [DoodleAvatar] with an animated ease-out selection checkmark overlay.
  *
- * When [isSelected] is true, an opaque black badge with [Icons.Rounded.Check] smoothly
+ * When [isSelected] is true, an opaque black badge with [HelloIcons.Check] smoothly
  * scales up from the center and fades in. When unselected, it cleanly scales down and fades out.
  */
 @Composable
@@ -166,7 +164,7 @@ fun SelectableAvatarBadge(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Check,
+                    imageVector = HelloIcons.Check,
                     contentDescription = contentDescription,
                     tint = badgeContentColor,
                     modifier = Modifier.size(size * 0.48f)

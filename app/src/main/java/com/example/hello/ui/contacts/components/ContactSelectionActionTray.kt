@@ -7,12 +7,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Archive
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.SelectAll
-import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -28,6 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.example.hello.ui.components.HelloIcons
 
 /**
  * Vertical floating action pill docked on the right edge of ContactsScreen during selection mode.
@@ -62,7 +57,7 @@ fun ContactSelectionActionTray(
                 modifier = Modifier.size(44.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Share,
+                    imageVector = HelloIcons.Share2,
                     contentDescription = "Share contacts",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(22.dp)
@@ -75,7 +70,7 @@ fun ContactSelectionActionTray(
                 modifier = Modifier.size(44.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Archive,
+                    imageVector = HelloIcons.Archive,
                     contentDescription = "Archive contacts",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(22.dp)
@@ -88,7 +83,7 @@ fun ContactSelectionActionTray(
                 modifier = Modifier.size(44.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Delete,
+                    imageVector = HelloIcons.Trash2,
                     contentDescription = "Delete contacts",
                     tint = MaterialTheme.colorScheme.error,
                     modifier = Modifier.size(22.dp)
@@ -102,7 +97,7 @@ fun ContactSelectionActionTray(
                     modifier = Modifier.size(44.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.MoreVert,
+                        imageVector = HelloIcons.MoreVertical,
                         contentDescription = "More options",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(22.dp)
@@ -117,7 +112,7 @@ fun ContactSelectionActionTray(
                         text = { Text("Select all") },
                         leadingIcon = {
                             Icon(
-                                imageVector = Icons.Rounded.SelectAll,
+                                imageVector = HelloIcons.CheckSquare,
                                 contentDescription = null,
                                 modifier = Modifier.size(20.dp)
                             )

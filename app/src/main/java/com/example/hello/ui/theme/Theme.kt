@@ -29,7 +29,7 @@ val MonochromeLightColorScheme = lightColorScheme(
     onPrimaryContainer = Color.White,
     secondary = PaletteAccent,
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFF1F5F9),
+    secondaryContainer = Color(0xFFE2E8F0),
     onSecondaryContainer = PaletteForeground,
     tertiary = PaletteForegroundMuted,
     onTertiary = Color.White,
@@ -39,10 +39,13 @@ val MonochromeLightColorScheme = lightColorScheme(
     onBackground = PaletteForeground,
     surface = PaletteBackground,
     onSurface = PaletteForeground,
-    surfaceVariant = PaletteBackground,
+    surfaceVariant = Color(0xFFF1F5F9),
     onSurfaceVariant = PaletteForegroundMuted,
-    outline = PaletteBorder,
+    outline = Color(0xFF94A3B8),
     outlineVariant = PaletteBorder,
+    inverseSurface = PalettePrimary,
+    inverseOnSurface = Color.White,
+    inversePrimary = Color.White,
     surfaceContainerLowest = Color(0xFFFFFFFF),
     surfaceContainerLow = Color(0xFFF8FAFC),
     surfaceContainer = Color(0xFFF1F5F9),
@@ -69,8 +72,11 @@ val MonochromeDarkColorScheme = darkColorScheme(
     onSurface = DarkPaletteForeground,
     surfaceVariant = DarkPaletteSurfaceVariant,
     onSurfaceVariant = DarkPaletteForegroundMuted,
-    outline = DarkPaletteBorder,
+    outline = Color(0xFF52525B),
     outlineVariant = DarkPaletteBorder,
+    inverseSurface = Color.White,
+    inverseOnSurface = DarkPaletteBackground,
+    inversePrimary = DarkPaletteBackground,
     surfaceContainerLowest = Color(0xFF09090B),
     surfaceContainerLow = Color(0xFF141416),
     surfaceContainer = Color(0xFF1E1E22),
@@ -78,13 +84,13 @@ val MonochromeDarkColorScheme = darkColorScheme(
     surfaceContainerHighest = Color(0xFF3F3F46)
 )
 
-// Design Shapes (8dp rounded-md per .agents/design.md)
+// Material 3 Expressive Shapes (.agents/DESIGN.md + ADR-0038)
 val DesignShapes = Shapes(
     extraSmall = RoundedCornerShape(4.dp),
-    small = RoundedCornerShape(6.dp),
-    medium = RoundedCornerShape(8.dp),
-    large = RoundedCornerShape(12.dp),
-    extraLarge = RoundedCornerShape(16.dp)
+    small = RoundedCornerShape(8.dp),     // Selected tag squircle radius
+    medium = RoundedCornerShape(16.dp),   // Standard dialogs / inner cards
+    large = RoundedCornerShape(24.dp),    // Connected M3 Expressive outer container radius
+    extraLarge = RoundedCornerShape(28.dp)
 )
 
 val LocalIsDarkTheme = compositionLocalOf { false }

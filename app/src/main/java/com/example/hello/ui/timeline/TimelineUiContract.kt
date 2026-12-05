@@ -48,7 +48,9 @@ sealed interface FutureTimelineNode {
         override val dateLabel: String,
         val turningAge: Int? = null,
         override val photoUri: String? = null,
-        override val targetDate: LocalDate = LocalDate.now().plusDays(daysUntil.coerceAtLeast(0L))
+        override val targetDate: LocalDate = LocalDate.now().plusDays(daysUntil.coerceAtLeast(0L)),
+        val followUpId: String? = null,
+        val note: String = ""
     ) : FutureTimelineNode
 }
 
@@ -66,7 +68,8 @@ data class PastTimelineNode(
     val photoUri: String? = null,
     val timeLabel: String = "",
     val participants: List<ParticipantAvatar> = emptyList(),
-    val followUpId: String? = null
+    val followUpId: String? = null,
+    val isBirthday: Boolean = false
 ) {
     val isCompletedReminder: Boolean get() = followUpId != null
 }

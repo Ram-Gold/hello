@@ -24,8 +24,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -55,8 +53,10 @@ import com.example.hello.domain.model.UpcomingAlert
 import com.example.hello.ui.components.BirthdayCelebrationCard
 import com.example.hello.ui.components.CustomizableIcon
 import com.example.hello.ui.components.ContactCard
+import com.example.hello.ui.components.tactilePressScale
 import com.example.hello.ui.settings.shapeFor
 import com.example.hello.ui.theme.MotionTokens
+import com.example.hello.ui.components.HelloIcons
 
 @Composable
 fun RecentEncountersSection(
@@ -84,22 +84,15 @@ fun RecentEncountersSection(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "Recent Encounters",
+                text = "Recent Memories",
                 style = MaterialTheme.typography.titleMedium.copy(
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                     letterSpacing = 0.5.sp
                 ),
                 color = MaterialTheme.colorScheme.onSurface
             )
 
             val badgeInteractionSource = remember { MutableInteractionSource() }
-            val isBadgePressed by badgeInteractionSource.collectIsPressedAsState()
-            val badgeScale by animateFloatAsState(
-                targetValue = if (isBadgePressed) MotionTokens.BADGE_PRESSED_SCALE else 1.0f,
-                animationSpec = MotionTokens.badgePressSpring(),
-                label = "peopleBadgeScale"
-            )
-
             IconButton(
                 onClick = onNavigateToPeople,
                 interactionSource = badgeInteractionSource,
@@ -109,13 +102,13 @@ fun RecentEncountersSection(
                 ),
                 modifier = Modifier
                     .size(48.dp)
-                    .graphicsLayer {
-                        scaleX = badgeScale
-                        scaleY = badgeScale
-                    }
+                    .tactilePressScale(
+                        interactionSource = badgeInteractionSource,
+                        pressedScale = MotionTokens.BADGE_PRESSED_SCALE
+                    )
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.ChevronRight,
+                    imageVector = HelloIcons.ChevronRight,
                     contentDescription = "View all ${terminology.pluralTitle.lowercase()}",
                     modifier = Modifier.size(24.dp)
                 )
@@ -195,16 +188,16 @@ fun EncountersEmptyState(
             )
 
             Text(
-                text = "No recent encounters logged",
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                text = "No recent memories yet",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.onSurface
             )
 
             Text(
                 text = if (hasContacts) {
-                    "Log an encounter or notes from a recent conversation to keep your connections fresh."
+                    "Add a memory or note from a recent conversation to keep your connections fresh."
                 } else {
-                    "Your directory is empty. Add your first ${terminology.singularTitle.lowercase()} to get started."
+                    "Your list is empty. Add your first ${terminology.singularTitle.lowercase()} to get started."
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -219,8 +212,8 @@ fun EncountersEmptyState(
                 )
             ) {
                 Text(
-                    text = if (hasContacts) "Log Encounter" else "Add Your First ${terminology.singularTitle}",
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                    text = if (hasContacts) "Add Memory" else "Add Your First ${terminology.singularTitle}",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium)
                 )
             }
         }

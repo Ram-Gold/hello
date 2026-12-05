@@ -39,16 +39,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.Block
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Shuffle
-import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -100,6 +90,7 @@ import com.example.hello.ui.haptics.LocalHelloHaptics
 import com.example.hello.ui.haptics.SemanticHapticType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.example.hello.ui.components.HelloIcons
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -132,7 +123,7 @@ fun AvatarPlaygroundScreen(
                 title = {
                     Column {
                         Text(
-                            text = "Avatar Playground",
+                            text = "Avatar Editor",
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -157,7 +148,7 @@ fun AvatarPlaygroundScreen(
                         }
                     }) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            imageVector = HelloIcons.ArrowLeft,
                             contentDescription = "Back",
                             tint = MaterialTheme.colorScheme.onSurface
                         )
@@ -234,7 +225,7 @@ fun AvatarPlaygroundScreen(
                             if (decodedPreview != null) {
                                 Image(
                                     bitmap = decodedPreview,
-                                    contentDescription = "Notionist avatar preview",
+                                    contentDescription = "Illustrated avatar preview",
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize()
                                 )
@@ -278,7 +269,7 @@ fun AvatarPlaygroundScreen(
                             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Shuffle,
+                                imageVector = HelloIcons.Shuffle,
                                 contentDescription = null,
                                 modifier = Modifier.size(16.dp)
                             )
@@ -376,7 +367,7 @@ fun AvatarPlaygroundScreen(
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                                    imageVector = HelloIcons.ChevronLeft,
                                     contentDescription = "Previous option",
                                     tint = MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.size(20.dp)
@@ -396,7 +387,7 @@ fun AvatarPlaygroundScreen(
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                    imageVector = HelloIcons.ChevronRight,
                                     contentDescription = "Next option",
                                     tint = MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.size(20.dp)
@@ -447,7 +438,7 @@ fun AvatarPlaygroundScreen(
             onDismissRequest = { onEvent(AvatarPlaygroundUiEvent.OnDismissDiscardDialog) },
             shape = RoundedCornerShape(8.dp),
             title = { Text("Discard avatar changes?") },
-            text = { Text("Your customizations in Avatar Playground will not be applied.") },
+            text = { Text("Your changes in Avatar Editor will not be saved.") },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -496,7 +487,7 @@ private fun OfflinePlaygroundGate(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.WifiOff,
+                        imageVector = HelloIcons.WifiOff,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(28.dp)
@@ -511,7 +502,7 @@ private fun OfflinePlaygroundGate(
                 )
 
                 Text(
-                    text = "Avatar Playground requires an internet connection to customize a Notionist avatar. Connect to the internet and try again.",
+                    text = "Avatar Editor needs an internet connection to customize an illustrated avatar. Connect to the internet and try again.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
@@ -528,7 +519,7 @@ private fun OfflinePlaygroundGate(
                     )
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Refresh,
+                        imageVector = HelloIcons.RefreshCw,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )
@@ -561,7 +552,7 @@ private fun InlinePlaygroundNotice(
                 .padding(horizontal = 12.dp, vertical = 8.dp)
         ) {
             Icon(
-                imageVector = if (isOffline) Icons.Rounded.WifiOff else Icons.Rounded.ErrorOutline,
+                imageVector = if (isOffline) HelloIcons.WifiOff else HelloIcons.AlertCircle,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(18.dp)
@@ -691,7 +682,7 @@ private fun TraitThumbnailTile(
             when {
                 optionId == null -> {
                     Icon(
-                        imageVector = Icons.Rounded.Block,
+                        imageVector = HelloIcons.Slash,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(20.dp)
@@ -727,7 +718,7 @@ private fun TraitThumbnailTile(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Check,
+                        imageVector = HelloIcons.Check,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onPrimary,
                         modifier = Modifier.size(12.dp)
@@ -792,7 +783,7 @@ private fun BackgroundSwatchGrid(
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Check,
+                                imageVector = HelloIcons.Check,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onPrimary,
                                 modifier = Modifier.size(12.dp)

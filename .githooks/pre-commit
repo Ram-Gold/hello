@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# 1. Mechanical guardrail: block forbidden Android permissions (AGENTS.md invariant #3)
+STAGED_FILES=$(git diff --cached --name-only --diff-filter=ACM | grep -E '\.(kt|xml)$' || true)
+if [ -n "$STAGED_FILES" ]; then
+  if git diff --cached -- $STAGED_FILES | grep -E '^\+.*(READ_CONTACTS|WRITE_CONTACTS|ACCESS_BACKGROUND_LOCATION)' >/dev/null; then
+    echo "ERROR: Forbidden permission detected in staged changes (READ_CONTACTS, WRITE_CONTACTS, or ACCESS_BACKGROUND_LOCATION)."
+    echo "Hello maintains an independent directory and foreground-only location (see AGENTS.md)."
+    exit 1
+  fi
+fi
+
+# 2. Mechanical guardrail: block reverse data -> ui imports
+STAGED_DATA_KT=$(git diff --cached --name-only --diff-filter=ACM | grep -E '^app/src/main/java/com/example/hello/data/.*\.kt$' || true)
+if [ -n "$STAGED_DATA_KT" ]; then
+  if git diff --cached -- $STAGED_DATA_KT | grep -E '^\+.*import com\.example\.hello\.ui\.' >/dev/null; then
+    echo "ERROR: Reverse UI import detected in data/ layer. Keep data/ free of com.example.hello.ui.* imports (see AGENTS.md)."
+    exit 1
+  fi
+fi
+
+# 3. Mechanical guardrail: block adjustNothing on translucent QuickCaptureActivity (suppresses WindowInsets.ime)
+if git diff --cached --name-only --diff-filter=ACM | grep -qx 'app/src/main/AndroidManifest.xml'; then
+  if awk '/QuickCaptureActivity/,/\/>/' app/src/main/AndroidManifest.xml | grep -q 'adjustNothing'; then
+    echo "ERROR: QuickCaptureActivity must not use adjustNothing (suppresses WindowInsets.ime on translucent activities; use adjustResize + enableEdgeToEdge)."
+    exit 1
+  fi
+fi
+
+# 4. Mechanical guardrail: block em dashes (—) in user-facing UI strings (CODING_STANDARDS.md)
+STAGED_UI_FILES=$(git diff --cached --name-only --diff-filter=ACM | grep -E '^(app/src/main/java/com/example/hello/ui/.*\.kt|app/src/main/res/values.*/strings\.xml)$' || true)
+if [ -n "$STAGED_UI_FILES" ]; then
+  if git diff --cached -- $STAGED_UI_FILES | grep -E '^\+' | grep -vE '^\+(\+\+|[[:space:]]*(//|/\*|\*))' | grep -E '".*—.*"|<string[^>]*>.*—.*</string>' >/dev/null; then
+    echo "ERROR: Em dash (—) detected in staged UI string literal (see CODING_STANDARDS.md)."
+    echo "Use plain, human UI copy without em dashes."
+    exit 1
+  fi
+fi
+
+# 5. Mechanical guardrail: run JVM unit tests when Kotlin or Gradle files change
+STAGED_CODE=$(git diff --cached --name-only --diff-filter=ACM | grep -E '\.(kt|kts)$' || true)
+if [ -n "$STAGED_CODE" ]; then
+  echo "Running ./gradlew testDebugUnitTest..."
+  ./gradlew testDebugUnitTest --quiet
+fi
